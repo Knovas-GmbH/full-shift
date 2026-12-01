@@ -6,7 +6,7 @@
   reservoir-sampled (at most `--max-cases` cited and `--max-cases` other
   decisions in memory, only the fields used). Before, every decision citing a
   selected book was held in memory, which exhausted RAM on the full dump; CI
-  only builds the 1k sample. Progress is printed every 50,000 decisions.
+  only builds the 1k sample. Progress is printed every 50,000 decisions and every million citations.
 
 ## 0.3.0 (2026-12-01)
 

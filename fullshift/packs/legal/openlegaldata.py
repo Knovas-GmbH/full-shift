@@ -155,7 +155,9 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
     if cit_path.exists():
         b.record_input(cit_path)
         first = True
-        for rec in iter_jsonl(cit_path):
+        for n, rec in enumerate(iter_jsonl(cit_path), 1):
+            if n % 1000000 == 0:
+                print(f"[legal] Open Legal Data: {n} citations read", flush=True)
             if first:
                 _require(rec, ["citations.from", "citations.to"], overrides, str(cit_path))
                 first = False
