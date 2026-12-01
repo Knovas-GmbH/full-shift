@@ -1,0 +1,18 @@
+# Downloaded datasets, built jobs and run results never go into this public repository.
+data/
+sealed/
+results/
+*.seal
+
+# Secrets for system adapters
+*.pem
+*.key
+.env
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
