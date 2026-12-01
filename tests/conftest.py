@@ -70,7 +70,7 @@ def raw_dir(tmp_path: Path) -> Path:
     old = raw / "openlegaldata"
     old.mkdir()
     laws = [
-        {"id": 1, "book_code": "BGB", "section": "§ 573c", "title": "Fristen der ordentlichen Kündigung",
+        {"id": 1, "slug": "bgb-573c", "book_code": "BGB", "section": "§ 573c", "title": "Fristen der ordentlichen Kündigung",
          "content": "<p>Die Kündigung ist spätestens am dritten Werktag eines Kalendermonats zum Ablauf des übernächsten Monats zulässig.</p>"},
         {"id": 2, "book_code": "BGB", "section": "§ 535", "title": "Inhalt und Hauptpflichten des Mietvertrags",
          "content": "<p>Durch den Mietvertrag wird der Vermieter verpflichtet, dem Mieter den Gebrauch der Mietsache während der Mietzeit zu gewähren.</p>"},
@@ -79,7 +79,7 @@ def raw_dir(tmp_path: Path) -> Path:
         {"id": 4, "book_code": "XYZG", "section": "§ 9", "title": "Nicht ausgewählt",
          "content": "<p>Dieses Gesetz gehört nicht zu den ausgewählten Büchern der Kanzlei.</p>"},
     ]
-    cases = [{"id": 10 + n, "file_number": f"VIII ZR {100 + n}/20", "court": {"name": "Bundesgerichtshof"},
+    cases = [{"id": 10 + n, "slug": f"bgh-viii-zr-{100 + n}-20", "file_number": f"VIII ZR {100 + n}/20", "court": {"name": "Bundesgerichtshof"},
               "date": "2021-03-0" + str(n + 1),
               "content": f"<p>Tatbestand. Die Parteien streiten über eine Kündigung nach § 573c BGB, Fall {n}.</p>"}
              for n in range(5)]
@@ -100,4 +100,5 @@ def raw_dir(tmp_path: Path) -> Path:
         f.write(json.dumps({"id": 1, "question": "Quel est le préavis pour résilier mon bail ?",
                             "article_ids": "1,2"}) + "\n")
         f.write(json.dumps({"id": 2, "question": "Question sans article valide", "article_ids": [99]}) + "\n")
+        f.write(json.dumps({"id": 3, "question": "Question générée", "article_ids": "3", "_split": "synthetic"}) + "\n")
     return raw

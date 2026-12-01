@@ -23,6 +23,7 @@ from ...textutil import normalize, slugify
 from ...types import Document
 
 FOLDER = "/Auslandsrecht/Belgien"
+REAL_SPLITS = {"train", "test"}
 FIELDS = {
     "corpus.id": ["id", "article_id"],
     "corpus.text": ["article", "text", "content"],
@@ -47,7 +48,7 @@ def _ids(v: Any) -> list[str]:
     return [x for x in re.split(r"[,\s;]+", str(v or "")) if x]
 
 
-def build(b: PackBuild, raw: Path, seed: int, cap: int = 400) -> None:
+def build(b: PackBuild, raw: Path, seed: int, cap: int = 2000) -> None:
     corpus_path, q_path = raw / "corpus.jsonl", raw / "questions.jsonl"
     if not (corpus_path.exists() and q_path.exists()):
         b.note(f"BSARD: {raw} incomplete, French L-01 jobs skipped")
@@ -66,7 +67,18 @@ def build(b: PackBuild, raw: Path, seed: int, cap: int = 400) -> None:
             id=f"bsard-art-{aid}", title=title[:300], text=normalize(str(text)),
             path=f"{FOLDER}/{slugify(title, 40)}-{aid}.txt", lang="fr", source="bsard",
             licence="CC-BY-NC-SA-4.0", tier="A"))
-    questions = list(iter_jsonl(q_path))
+    # Only the real citizen questions: BSARD's "train" (886) and "test" (222)
+    # splits. The questions file on Hugging Face also holds other rows (about
+    # 113,000) that are not the jurist-labelled citizen questions; they are left out.
+    questions, skipped = [], {}
+    for rec in iter_jsonl(q_path):
+        split = str(rec.get("_split", "train"))
+        if split in REAL_SPLITS:
+            questions.append(rec)
+        else:
+            skipped[split] = skipped.get(split, 0) + 1
+    if skipped:
+        b.note(f"BSARD: left out question rows outside {sorted(REAL_SPLITS)}: {skipped}")
     rng = random.Random(seed + 3)
     rng.shuffle(questions)
     made = 0

@@ -6,10 +6,13 @@ Inputs (JSON Lines, one record per line), as exported by `fullshift fetch`:
   cases.jsonl      one record per court decision
   citations.jsonl  one record per citation edge (optional; needed for L-11)
 
-Field names differ between dump versions, so every field is looked up from a
-list of candidate names (FIELDS below). Override with --field-map, e.g.
+The May 2026 dump documents `markdown_content` (clean text), `content` (HTML)
+and `court.name`; its citation graph is keyed by slugs rather than database
+ids. Other field names differ between dump versions, so every field is looked
+up from a list of candidate names (FIELDS below), and laws and decisions can be
+referenced by id or by slug. Override with --field-map, e.g.
   --field-map laws.text=markdown_content
-`fullshift inspect FILE` prints the keys of the first records.
+`fullshift inspect FILE` prints the first records.
 
 Jobs built here: L-01 (by citation, by heading, by case number) and L-11.
 """
@@ -34,20 +37,24 @@ DEFAULT_BOOKS = ["BGB", "HGB", "ZPO", "StGB", "StPO", "GmbHG", "AktG", "InsO", "
                  "BetrVG", "ArbGG", "GG", "VwGO", "AO", "UStG", "EStG", "MarkenG", "UrhG", "PatG"]
 
 FIELDS: dict[str, list[str]] = {
-    "laws.id": ["id", "law_id"],
-    "laws.book": ["book_code", "book.code", "book", "jurabk", "law_book_code"],
+    "laws.id": ["id", "law_id", "slug"],
+    "laws.slug": ["slug"],
+    "laws.book": ["book_code", "book.code", "book", "jurabk", "law_book_code", "book_slug"],
     "laws.section": ["section", "number", "enbez", "paragraph"],
     "laws.title": ["title", "heading", "name"],
-    "laws.text": ["content", "markdown_content", "text", "body"],
-    "cases.id": ["id", "case_id"],
+    "laws.text": ["markdown_content", "content", "text", "body"],
+    "cases.id": ["id", "case_id", "slug"],
+    "cases.slug": ["slug"],
     "cases.file_number": ["file_number", "aktenzeichen", "docket_number"],
     "cases.court": ["court.name", "court_name", "court.title", "court"],
     "cases.date": ["date", "decision_date"],
     "cases.ecli": ["ecli"],
     "cases.text": ["markdown_content", "content", "text", "body"],
-    "citations.from": ["from_id", "source_id", "citing_id", "case_id", "from"],
-    "citations.to": ["to_id", "target_id", "cited_id", "law_id", "to"],
-    "citations.to_type": ["to_type", "target_type", "cited_type", "type"],
+    "citations.from": ["from_slug", "source_slug", "case_slug", "from_id", "source_id", "citing_id",
+                       "case_id", "from", "source"],
+    "citations.to": ["to_slug", "target_slug", "law_slug", "to_id", "target_id", "cited_id", "law_id",
+                     "to", "target"],
+    "citations.to_type": ["to_type", "target_type", "cited_type"],
     "citations.from_type": ["from_type", "source_type", "citing_type"],
 }
 
@@ -69,13 +76,13 @@ def _field(rec: dict[str, Any], name: str, overrides: dict[str, str]) -> Any:
         v = _get(rec, c)
         if v not in (None, ""):
             if isinstance(v, dict):
-                v = v.get("code") or v.get("name") or v.get("title")
+                v = v.get("code") or v.get("name") or v.get("title") or v.get("slug")
             return v
     return None
 
 
 def _clean(text: str) -> str:
-    """Strip HTML tags and entities, keep paragraph breaks."""
+    """Strip HTML tags and entities (Markdown passes through), keep paragraph breaks."""
     text = re.sub(r"</(p|div|h\d|li|br)\s*>|<br\s*/?>", "\n", text or "", flags=re.I)
     text = html.unescape(_TAG.sub("", text))
     lines = [normalize(l) for l in text.splitlines()]
@@ -97,6 +104,11 @@ def _require(rec: dict[str, Any], names: list[str], overrides: dict[str, str], f
             f"{sorted(rec.keys())}. Pass --field-map {missing[0]}=<key>.")
 
 
+def _aliases(rec: dict[str, Any], kind: str, overrides: dict[str, str]) -> set[str]:
+    return {str(v) for v in (_field(rec, f"{kind}.id", overrides), _field(rec, f"{kind}.slug", overrides))
+            if v not in (None, "")}
+
+
 def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: list[str] | None = None,
           max_cases: int = 5000, per_job_cap: int = 200) -> None:
     books = books or DEFAULT_BOOKS
@@ -106,9 +118,10 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
         return
     rng = random.Random(seed + 1)
 
-    # -- laws of the selected books
+    # -- laws of the selected books; each law reachable by id and by slug
     b.record_input(laws_path)
     laws: dict[str, dict[str, Any]] = {}
+    law_alias: dict[str, str] = {}
     first = True
     for rec in iter_jsonl(laws_path):
         if first:
@@ -124,16 +137,18 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
         section = str(_field(rec, "laws.section", overrides))
         title = normalize(str(_field(rec, "laws.title", overrides) or ""))
         laws[lid] = {"book": book, "section": section, "title": title, "text": text}
+        for a in _aliases(rec, "laws", overrides):
+            law_alias[a] = lid
     b.note(f"Open Legal Data: {len(laws)} statute sections from {len(set(l['book'] for l in laws.values()))} books")
     for lid, l in laws.items():
         cite = _cite(l["section"], l["book"])
         b.add_doc(Document(
-            id=f"old-law-{lid}", title=f"{cite} {l['title']}".strip(), text=l["text"],
+            id=f"old-law-{slugify(lid, 60)}", title=f"{cite} {l['title']}".strip(), text=l["text"],
             path=f"{LAW_FOLDER}/{l['book']}/{slugify(cite)}.md", lang="de", source="openlegaldata",
             licence="ODbL-1.0", tier="A", meta={"book": l["book"], "section": l["section"], "citation": cite}))
 
-    # -- citations: which cases cite which law sections
-    citers: dict[str, set[str]] = defaultdict(set)
+    # -- citations: which decisions (by id or slug) cite which selected law sections
+    citing: dict[str, set[str]] = defaultdict(set)    # law id -> citing decision keys
     if cit_path.exists():
         b.record_input(cit_path)
         first = True
@@ -141,21 +156,22 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
             if first:
                 _require(rec, ["citations.from", "citations.to"], overrides, str(cit_path))
                 first = False
-            to_type = str(_field(rec, "citations.to_type", overrides) or "law").lower()
-            from_type = str(_field(rec, "citations.from_type", overrides) or "case").lower()
-            if "law" not in to_type or "case" not in from_type:
+            to_type = str(_field(rec, "citations.to_type", overrides) or "").lower()
+            from_type = str(_field(rec, "citations.from_type", overrides) or "").lower()
+            if (to_type and "law" not in to_type) or (from_type and "case" not in from_type):
                 continue
-            to = str(_field(rec, "citations.to", overrides))
-            if to in laws:
-                citers[to].add(str(_field(rec, "citations.from", overrides)))
+            to = law_alias.get(str(_field(rec, "citations.to", overrides)))
+            if to is not None:
+                citing[to].add(str(_field(rec, "citations.from", overrides)))
     else:
         b.note(f"Open Legal Data: {cit_path} missing, L-11 skipped")
 
-    # -- cases: prefer decisions that cite the selected sections, then fill at random
+    # -- decisions: those citing the selected sections first, then random ones
     cases: dict[str, dict[str, Any]] = {}
+    case_alias: dict[str, str] = {}
     if cases_path.exists():
         b.record_input(cases_path)
-        wanted = set().union(*citers.values()) if citers else set()
+        wanted = set().union(*citing.values()) if citing else set()
         pool: list[dict[str, Any]] = []
         first = True
         for rec in iter_jsonl(cases_path):
@@ -163,8 +179,9 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
                 _require(rec, ["cases.id", "cases.file_number", "cases.text"], overrides, str(cases_path))
                 first = False
             cid = str(_field(rec, "cases.id", overrides))
-            item = {"id": cid, "rec": rec}
-            if cid in wanted:
+            aliases = _aliases(rec, "cases", overrides)
+            item = {"id": cid, "rec": rec, "aliases": aliases}
+            if aliases & wanted:
                 cases[cid] = item
             elif len(pool) < max_cases * 3:
                 pool.append(item)
@@ -178,6 +195,8 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
             rng.shuffle(keep)
             cases = {k: cases[k] for k in keep[:max_cases]}
         for cid, item in cases.items():
+            for a in item["aliases"]:
+                case_alias[a] = cid
             rec = item["rec"]
             text = _clean(str(_field(rec, "cases.text", overrides) or ""))
             court = normalize(str(_field(rec, "cases.court", overrides) or ""))
@@ -185,16 +204,25 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
             date = str(_field(rec, "cases.date", overrides) or "")
             item.update(text=text, court=court, file_number=fn, date=date)
             b.add_doc(Document(
-                id=f"old-case-{cid}", title=f"{court} {fn} vom {date}".strip(), text=text,
+                id=f"old-case-{slugify(cid, 60)}", title=f"{court} {fn} vom {date}".strip(), text=text,
                 path=f"{CASE_FOLDER}/{slugify(court, 40)}/{slugify(fn, 40)}.md", lang="de",
                 source="openlegaldata", licence="ODbL-1.0", tier="A",
                 meta={"court": court, "file_number": fn, "date": date,
                       "ecli": _field(rec, "cases.ecli", overrides)}))
         b.note(f"Open Legal Data: {len(cases)} court decisions in the corpus")
 
+    citers = {lid: {case_alias[k] for k in keys if k in case_alias} for lid, keys in citing.items()}
     _l01(b, laws, cases, rng, per_job_cap)
-    if citers and cases:
-        _l11(b, laws, citers, set(cases), per_job_cap)
+    if citing and cases:
+        _l11(b, laws, citers, per_job_cap)
+
+
+def _law_doc(lid: str) -> str:
+    return f"old-law-{slugify(lid, 60)}"
+
+
+def _case_doc(cid: str) -> str:
+    return f"old-case-{slugify(cid, 60)}"
 
 
 def _l01(b: PackBuild, laws: dict, cases: dict, rng: random.Random, cap: int) -> None:
@@ -205,8 +233,8 @@ def _l01(b: PackBuild, laws: dict, cases: dict, rng: random.Random, cap: int) ->
     for lid in ids[:cap]:
         l = laws[lid]
         cite = _cite(l["section"], l["book"])
-        b.card("L-01", f"old:law:{lid}:citation", input={"query": cite, "k": 10},
-               gold={"evidence": [{"doc_id": f"old-law-{lid}"}]}, group=f"old-law:{lid}",
+        b.card("L-01", f"old:law:{slugify(lid, 60)}:citation", input={"query": cite, "k": 10},
+               gold={"evidence": [{"doc_id": _law_doc(lid)}]}, group=f"old-law:{lid}",
                sources=src, pass_params=params, difficulty={"lang": "de", "form": "citation"})
     # by heading: the lawyer remembers what the section is about, not its number
     by_title: dict[str, list[str]] = defaultdict(list)
@@ -218,8 +246,8 @@ def _l01(b: PackBuild, laws: dict, cases: dict, rng: random.Random, cap: int) ->
     for lid in titled[:cap]:
         l = laws[lid]
         same = by_title[l["title"].lower()]
-        b.card("L-01", f"old:law:{lid}:heading", input={"query": l["title"], "k": 10},
-               gold={"evidence": [{"doc_id": f"old-law-{x}"} for x in sorted(same)]},
+        b.card("L-01", f"old:law:{slugify(lid, 60)}:heading", input={"query": l["title"], "k": 10},
+               gold={"evidence": [{"doc_id": _law_doc(x)} for x in sorted(same)]},
                group=f"old-law:{lid}", sources=src, pass_params=params,
                difficulty={"lang": "de", "form": "heading", "sections_with_this_heading": len(same),
                            "word_overlap": overlap_band(l["title"], l["text"])})
@@ -229,24 +257,19 @@ def _l01(b: PackBuild, laws: dict, cases: dict, rng: random.Random, cap: int) ->
     for cid in cids[:cap]:
         c = cases[cid]
         q = f"{c['court']}, {c['file_number']}".strip(", ")
-        b.card("L-01", f"old:case:{cid}:file-number", input={"query": q, "k": 10},
-               gold={"evidence": [{"doc_id": f"old-case-{cid}"}]}, group=f"old-case:{cid}",
+        b.card("L-01", f"old:case:{slugify(cid, 60)}:file-number", input={"query": q, "k": 10},
+               gold={"evidence": [{"doc_id": _case_doc(cid)}]}, group=f"old-case:{cid}",
                sources=src, pass_params=params, difficulty={"lang": "de", "form": "file_number"})
 
 
-def _l11(b: PackBuild, laws: dict, citers: dict[str, set[str]], in_corpus: set[str], cap: int) -> None:
-    targets = []
-    for lid, cs in citers.items():
-        inside = sorted(c for c in cs if c in in_corpus)
-        if 2 <= len(inside) <= 10:
-            targets.append((lid, inside))
-    targets.sort()
+def _l11(b: PackBuild, laws: dict, citers: dict[str, set[str]], cap: int) -> None:
+    targets = sorted((lid, sorted(cs)) for lid, cs in citers.items() if 2 <= len(cs) <= 10)
     for lid, inside in targets[:cap]:
         cite = _cite(laws[lid]["section"], laws[lid]["book"])
-        b.card("L-11", f"old:law:{lid}",
+        b.card("L-11", f"old:law:{slugify(lid, 60)}",
                input={"question": f"Welche Entscheidungen in unserer Sammlung zitieren {cite}?",
                       "citation": cite, "k": 50},
-               gold={"documents": [f"old-case-{c}" for c in inside]}, group=f"old-law:{lid}",
+               gold={"documents": [_case_doc(c) for c in inside]}, group=f"old-law:{lid}",
                sources=["openlegaldata"], pass_params={"rule": "exact_set"},
                severity={"missed_decision": "critical", "extra_decision": "major"},
                difficulty={"lang": "de", "decisions": len(inside)})

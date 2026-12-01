@@ -124,3 +124,20 @@ def test_build_is_deterministic(raw_dir, tmp_path):
     a = sorted(c.id + c.split for c in _all_jobs(out1, s1))
     b = sorted(c.id + c.split for c in _all_jobs(out2, s2))
     assert a == b
+
+
+def test_l11_accepts_a_slug_keyed_citation_graph(raw_dir, tmp_path):
+    rows = [{"source": f"bgh-viii-zr-{100 + n}-20", "target": "bgb-573c"} for n in range(2)]
+    (raw_dir / "openlegaldata" / "citations.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    _, out, sealed = _build(raw_dir, tmp_path)
+    l11 = [c for c in _all_jobs(out, sealed) if c.job == "L-11"]
+    assert len(l11) == 1
+    assert l11[0].gold["documents"] == ["old-case-10", "old-case-11"]
+
+
+def test_bsard_keeps_only_real_citizen_questions(raw_dir, tmp_path):
+    manifest, out, sealed = _build(raw_dir, tmp_path, include_non_commercial=True)
+    fr = [c for c in _all_jobs(out, sealed) if c.job == "L-01" and c.difficulty.get("lang") == "fr"]
+    assert [c.id for c in fr] == ["L-01:bsard:q:1"]
+    assert any("synthetic" in n for n in manifest["notes"])
