@@ -1,9 +1,12 @@
-# 10. Evaluation harness (proposal)
+# 10. Evaluation harness
 
-**Status: proposal of 1 December 2026, for discussion. Nothing on this page is
-built yet.** Once agreed, an engineer or a coding agent can build the harness
-from this page, [06-pass-rules.md](06-pass-rules.md) and
-[response.schema.json](response.schema.json).
+**Status: built in 0.3.0 (1 December 2026)**: the runner, the adapter protocol
+(Python class and HTTP), the scorer, reports and paired comparisons, the
+oracle, null, BM25 and gaming adapters, and component mode with a reference
+answerer. **Not built yet:** closed-book mode, the MCP and operator adapters,
+T7 agent jobs and T8 load runs (L-13, L-14), the BEIR export. How to run it:
+10.13. The contract every harness implements is [06-pass-rules.md](06-pass-rules.md)
+and [response.schema.json](response.schema.json).
 
 ## 10.1 What the harness must do
 
@@ -14,7 +17,7 @@ from this page, [06-pass-rules.md](06-pass-rules.md) and
 3. Score exactly by [06-pass-rules.md](06-pass-rules.md) and report the way
    [01-method.md](01-method.md) requires (claim rungs, intervals, critical errors).
 
-## 10.2 Recommendation
+## 10.2 Design
 
 A small runner in this repository, built around a language-neutral adapter
 protocol. Three separate steps each write one file:
@@ -66,8 +69,13 @@ adapters.
 "not in the file"), nor `gold`, `pass_rule`, `pass_params`, `severity`,
 `difficulty`, `group`, `split` or `tier`. `run_job_id` is an HMAC of the card
 id under a random per-run key, so ids cannot be linked across runs. Adapters
-receive documents only through `upsert`; in sealed runs they run where the job
-files are not readable.
+receive documents only through `upsert`, and of a document only `id`, `path`,
+`title`, `text` and `lang`; in sealed runs they run where the job files are not
+readable.
+
+**No learning during a run.** An adapter sends the system no relevance
+feedback, ratings or engagement events, and nothing derived from earlier jobs'
+results: a system must not tune itself on benchmark jobs while it is measured.
 
 **Freshness jobs look like answer jobs.** The harness applies a freshness
 job's `changes` itself, through `upsert` and `delete`, and sends the adapter
@@ -118,8 +126,8 @@ Every published result names its mode.
 4. **Freshness jobs.** After all static jobs. In batches of jobs that touch
    different documents: apply all changes, wait, ask all questions, restore,
    wait until ready. The pass is judged at a pre-registered delay after the
-   changes are accepted (default 15 minutes, or `ready` if sooner). Optional
-   probes at 1, 5 and 60 minutes and 24 hours give a time-to-fresh curve.
+   changes are accepted (default 15 minutes, or `ready` if sooner). Probes at 1, 5 and 60 minutes and 24 hours for a
+   time-to-fresh curve are planned, not built.
 5. **Close.** Record the end time and the count of jobs without a valid response.
 
 ## 10.7 Records
@@ -142,8 +150,8 @@ never sees sealed jobs one by one ([07-governance.md](07-governance.md) 7.2).
 - **Headline,** per track and overall: jobs, pass rate, critical-error rate,
   share of jobs without a valid response.
 - **Intervals:** 95% percentile intervals from a cluster bootstrap over the
-  card's `group` (jobs about the same document are not independent), 10,000
-  resamples, seed recorded.
+  card's `group` (jobs about the same document are not independent); 2,000
+  resamples by default, 10,000 for scored releases (`--resamples 10000`).
 - **Comparisons** of two runs on the same jobs: exact McNemar test on the jobs
   where exactly one system passed; the difference in pass rate with a 95%
   cluster-bootstrap interval; and the claim rung the comparison supports
@@ -157,28 +165,28 @@ never sees sealed jobs one by one ([07-governance.md](07-governance.md) 7.2).
 
 ## 10.9 Adapters
 
-| Adapter | Mode | Purpose |
-| --- | --- | --- |
-| Oracle | | Returns the gold answer; must pass every job (test) |
-| Null | | Returns empty lists and `not_found`; must pass exactly the jobs whose right answer is empty (test) |
-| BM25 | Component | Open baseline without a language model; anyone can run it |
-| Reference RAG | Component | Open embedding model plus the reference answerer: the "standard RAG" baseline |
-| Closed book | Closed book | Memory check |
-| Commercial API | Product or component | A knowledge, search or assistant API; the corpus is loaded through the vendor's normal upload or sync |
-| MCP | Component | Any system that offers a search tool over the Model Context Protocol |
-| Operator | Product | Systems with only a user interface. A person passes each job through a small local form and pastes the answer and its sources; screenshots are kept; a pre-registered sample only; a second operator repeats 10% |
+| Adapter | Mode | Purpose | Status |
+| --- | --- | --- | --- |
+| Oracle (`oracle`) | | Returns the gold answer; must pass every job (test) | built |
+| Null (`null`) | | Returns empty lists and `not_found`; must pass exactly the jobs whose right answer is empty (test) | built |
+| Gaming (`gaming:<name>`) | | The cheats of 10.11 step 3 (test) | built |
+| BM25 (`bm25`) | Product | Open baseline without a language model: BM25 passages, answers and field values copied from the best-matching sentence, lists by exact mention. Anyone can run it | built |
+| BM25 + reference answerer | Component | `--adapter bm25 --mode component --answerer ...`: the "standard RAG" baseline | built |
+| Closed book | Closed book | Memory check | not built |
+| Commercial API | Product or component | A knowledge, search or assistant API; the corpus is loaded through the vendor's normal upload or sync | per system |
+| MCP | Component | Any system that offers a search tool over the Model Context Protocol | not built |
+| Operator | Product | Systems with only a user interface. A person passes each job through a small local form and pastes the answer and its sources; screenshots are kept; a pre-registered sample only; a second operator repeats 10% | not built |
 
 The adapter for a system whose API is not public lives in a private
 repository; its settings and results are published with the run.
 
 ## 10.10 Packaging
 
-- `python -m pip install 'full-shift[harness]'`, then
-  `fullshift run --adapter http://localhost:8080 --built data/built/legal --split dev`,
-  `fullshift score results/<run-id>`,
-  `fullshift report results/<run-a> results/<run-b>`.
-- Adapters ship as container images; one compose file runs the BM25 baseline
-  on the dev split end to end.
+- The harness is part of the `full-shift` package and needs nothing beyond the
+  Python standard library (10.13 for the commands).
+- An adapter in another language serves the HTTP protocol; `fullshift serve`
+  serves any Python adapter the same way, for example to run it in a container
+  next to the system.
 - Anyone may publish self-run dev and validation results with their
   `responses.jsonl`; the owner can rescore them. Sealed results come only from
   runs by the owner ([TRADEMARKS.md](../TRADEMARKS.md)).
@@ -217,3 +225,26 @@ A harness version is accepted when steps 1 to 3 pass in CI.
 3. Which commercial systems to include, and when their vendors are told.
 4. Whether an outside party repeats one sealed run.
 5. Whether to export T1 jobs in BEIR format.
+
+## 10.13 Running it
+
+```bash
+fullshift run --adapter bm25 --split dev --label bm25         # writes results/<run-id>/responses.jsonl and run.json
+fullshift score results/<run-id>                              # scores.jsonl, by docs/06-pass-rules.md
+fullshift report results/<run-id>                             # report.json and report.md
+fullshift compare results/<run-a> results/<run-b>             # paired comparison with McNemar and intervals
+```
+
+| Option of `run` | Default | Effect |
+| --- | --- | --- |
+| `--adapter` | | `bm25`, `null`, `oracle`, `gaming:<name>`, an `http(s)://` URL, or `package.module:Class` (with `--adapter-config FILE` passed to `Class.from_config`) |
+| `--split` | `dev` | Comma-separated `dev`, `validation`, `sealed` (sealed needs `--sealed DIR`; its records are written there, never under `results/`) |
+| `--mode` | `product` | `component` with `--answerer anthropic:<model>` or `openai:<model>@<url>` |
+| `--jobs`, `--per-job` | all | Only some jobs, or at most N cards per job (seeded), for smoke runs |
+| `--concurrency`, `--timeout` | 4, 120 s | Workers (capped by the adapter's `max_concurrency`) and the time limit per job |
+| `--freshness-delay` | 900 s | Freshness questions are asked when the system is ready or after this delay |
+| `--skip-load` | off | The system already holds this corpus |
+
+What CI checks on the real datasets (`data-check` workflow): the oracle passes
+every dev and validation job, each gaming adapter fails its jobs, and the null
+system and BM25 answer every job with a valid response.

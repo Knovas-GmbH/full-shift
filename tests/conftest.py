@@ -45,6 +45,7 @@ def _contract(i: int, company: str, partner: str, law: str, present: list[str]) 
         start = len(text)
         text += clause + "\n\n"
         spans[cat] = [(start, clause)]
+    text += "General provisions. The parties shall cooperate in good faith on every matter. " * 50
     title = f"{company.upper().replace(' ', '').replace(',', '').replace('.', '')}_01_02_200{i}-EX-10.{i}-DISTRIBUTOR AGREEMENT"
     qas = []
     for cat, desc in DESCRIPTIONS.items():
@@ -57,7 +58,11 @@ def _contract(i: int, company: str, partner: str, law: str, present: list[str]) 
 
 @pytest.fixture
 def raw_dir(tmp_path: Path) -> Path:
-    raw = tmp_path / "raw"
+    return make_raw(tmp_path / "raw")
+
+
+def make_raw(raw: Path) -> Path:
+    """Synthetic raw data in the exact formats of CUAD, Open Legal Data and BSARD."""
     (raw / "cuad").mkdir(parents=True)
     all_cats = list(CLAUSES)
     data = [

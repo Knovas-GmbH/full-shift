@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (2026-12-01)
+
+The evaluation harness (docs/10-harness.md). Jobs and builders unchanged.
+
+- `fullshift run`, `score`, `report`, `compare`, `serve`.
+- Adapter protocol as a Python class and over HTTP; systems receive only the
+  job type and its input (never card ids, gold or splits), and of documents
+  only id, path, title, text and language. Freshness jobs reach a system as
+  answer jobs.
+- Scorer implementing docs/06-pass-rules.md, with an offset map from
+  normalised to original text (`fullshift/textmatch.py`).
+- Reports: pass rate and critical-error rate with cluster-bootstrap intervals,
+  per track, job and slice; paired comparison with exact McNemar test.
+- Adapters: oracle, null, BM25 (open baseline), six gaming adapters; component
+  mode with a reference answerer (Anthropic or any chat-completions server).
+- Sealed jobs: records written only to the sealed directory; reports show
+  track-level numbers only.
+- Tests: every pass rule and error name; oracle passes every job; null passes
+  exactly the empty answers; every gaming adapter fails where it must.
+- `data-check` runs these checks on the real datasets.
+
 ## 0.2.0 (2026-12-01)
 
 Jobs and builders unchanged; the contract with an evaluation harness is now complete.

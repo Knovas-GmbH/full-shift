@@ -11,6 +11,12 @@
   fullshift inspect FILE                keys of the first records of a JSON Lines file
   fullshift schema                      JSON Schema of a job card
   fullshift sample-size --diff 0.1 --discordance 0.2
+
+  fullshift run --built data/built/legal --adapter bm25        run a system, write responses
+  fullshift score results/<run-id> --built data/built/legal    score them by docs/06-pass-rules.md
+  fullshift report results/<run-id>                            report.json and report.md
+  fullshift compare results/<run-a> results/<run-b>            paired comparison
+  fullshift serve --adapter bm25 --port 8080                   serve an adapter over HTTP
 """
 
 from __future__ import annotations
@@ -112,6 +118,86 @@ def _cmd_sample_size(a: argparse.Namespace) -> None:
           f"(alpha {a.alpha}, power {a.power})")
 
 
+def _cmd_run(a: argparse.Namespace) -> None:
+    from .harness.adapter import load_adapter
+    from .harness.runner import RunConfig, run
+    adapter = load_adapter(a.adapter, a.adapter_config)
+    system = None
+    if a.mode == "component":
+        from .harness import llm
+        from .harness.answerer import ComponentSystem
+        if not a.answerer:
+            raise SystemExit("component mode needs --answerer (anthropic:<model> or openai:<model>@<url>)")
+        system = ComponentSystem(adapter, llm.from_spec(a.answerer))
+    cfg = RunConfig(built=Path(a.built), out=Path(a.out), splits=tuple(a.split.split(",")),
+                    sealed=Path(a.sealed) if a.sealed else None, mode=a.mode, seed=a.seed,
+                    concurrency=a.concurrency, timeout_s=a.timeout, freshness_delay_s=a.freshness_delay,
+                    ready_poll_s=a.ready_poll, jobs=tuple(x for x in a.jobs.split(",") if x),
+                    per_job=a.per_job, skip_load=a.skip_load, label=a.label,
+                    notes={"answerer": a.answerer} if a.answerer else {})
+    out = run(cfg, adapter, system)
+    print(out)
+
+
+def _cmd_score(a: argparse.Namespace) -> None:
+    from .corpus import load_corpus
+    from .harness.runner import RunConfig, load_cards
+    from .harness.score import load_records, score_records, write_scores
+    run_dir = Path(a.run_dir)
+    run = json.loads((run_dir / "run.json").read_text())
+    conf = run["config"]
+    built = Path(a.built or conf["built"])
+    cfg = RunConfig(built=built, splits=tuple(s for s in conf["splits"] if s != "sealed"),
+                    jobs=tuple(conf.get("jobs") or ()), per_job=conf.get("per_job"), seed=conf["seed"])
+    corpus = load_corpus(built / "corpus.jsonl")
+    cards = load_cards(cfg) if cfg.splits else []
+    scores = score_records(cards, load_records(run_dir / "responses.jsonl"), corpus)
+    write_scores(run_dir / "scores.jsonl", scores)
+    passed = sum(s["pass"] for s in scores)
+    print(f"{len(scores)} jobs scored, {passed} passed")
+    if a.sealed:
+        sealed = Path(a.sealed)
+        scfg = RunConfig(built=built, splits=("sealed",), sealed=sealed, jobs=cfg.jobs, per_job=cfg.per_job,
+                         seed=cfg.seed)
+        sdir = sealed / "results" / run["run_id"]
+        s_scores = score_records(load_cards(scfg), load_records(sdir / "responses.jsonl"), corpus)
+        write_scores(sdir / "scores.jsonl", s_scores)
+        print(f"{len(s_scores)} sealed jobs scored (written to the sealed directory)")
+
+
+def _cmd_report(a: argparse.Namespace) -> None:
+    from .harness.report import load_scores, write_report
+    run_dir = Path(a.run_dir)
+    rows = load_scores(run_dir / "scores.jsonl")
+    rep = write_report(run_dir, rows, a.resamples)
+    o = rep["overall"]
+    print(f"{o['jobs']} jobs, {100 * o['pass_rate']:.1f}% passed, "
+          f"{100 * o['critical_error_rate']:.1f}% with a critical error -> {run_dir / 'report.md'}")
+    if a.sealed:
+        from .harness.report import build_report
+        sdir = Path(a.sealed) / "results" / run_dir.name
+        srep = build_report(load_scores(sdir / "scores.jsonl"), None, a.resamples, sealed=True)
+        (run_dir / "report-sealed.json").write_text(json.dumps(srep, indent=2))
+        print("sealed: track-level numbers in report-sealed.json")
+
+
+def _cmd_compare(a: argparse.Namespace) -> None:
+    from .harness.report import compare, compare_markdown, load_scores
+    ra, rb = Path(a.run_a), Path(a.run_b)
+    cmp = compare(load_scores(ra / "scores.jsonl"), load_scores(rb / "scores.jsonl"), a.resamples)
+    md = compare_markdown(cmp, a.name_a or ra.name, a.name_b or rb.name)
+    if a.out:
+        Path(a.out).write_text(md)
+    print(md)
+
+
+def _cmd_serve(a: argparse.Namespace) -> None:
+    from .harness.adapter import load_adapter, serve
+    server = serve(load_adapter(a.adapter, a.adapter_config), a.host, a.port)
+    print(f"serving {a.adapter} on http://{a.host}:{a.port}")
+    server.serve_forever()
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="fullshift", description="Full Shift benchmark tools")
     p.add_argument("--version", action="version", version=__version__)
@@ -166,6 +252,55 @@ def main(argv: list[str] | None = None) -> None:
     ss.add_argument("--alpha", type=float, default=0.05)
     ss.add_argument("--power", type=float, default=0.8)
     ss.set_defaults(fn=_cmd_sample_size)
+
+    r = sub.add_parser("run", help="run a system on job cards and write its responses")
+    r.add_argument("--built", default="data/built/legal")
+    r.add_argument("--adapter", required=True,
+                   help="bm25, null, oracle, gaming:<name>, an http(s) URL, or package.module:Class")
+    r.add_argument("--adapter-config", default=None, help="config file passed to Class.from_config")
+    r.add_argument("--split", default="dev", help="comma-separated: dev, validation, sealed")
+    r.add_argument("--sealed", default=None, help="sealed directory (holds jobs.jsonl)")
+    r.add_argument("--out", default="results")
+    r.add_argument("--mode", default="product", choices=["product", "component"])
+    r.add_argument("--answerer", default=None, help="component mode: anthropic:<model> or openai:<model>@<url>")
+    r.add_argument("--seed", type=int, default=2027)
+    r.add_argument("--concurrency", type=int, default=4)
+    r.add_argument("--timeout", type=float, default=120.0)
+    r.add_argument("--freshness-delay", type=float, default=900.0)
+    r.add_argument("--ready-poll", type=float, default=10.0)
+    r.add_argument("--jobs", default="", help="only these jobs, e.g. L-08,L-09")
+    r.add_argument("--per-job", type=int, default=None, help="at most this many cards per job")
+    r.add_argument("--skip-load", action="store_true", help="the system already holds this corpus")
+    r.add_argument("--label", default="")
+    r.set_defaults(fn=_cmd_run)
+
+    sco = sub.add_parser("score", help="score a run's responses")
+    sco.add_argument("run_dir")
+    sco.add_argument("--built", default=None)
+    sco.add_argument("--sealed", default=None)
+    sco.set_defaults(fn=_cmd_score)
+
+    rep = sub.add_parser("report", help="write report.json and report.md for a scored run")
+    rep.add_argument("run_dir")
+    rep.add_argument("--resamples", type=int, default=2000)
+    rep.add_argument("--sealed", default=None)
+    rep.set_defaults(fn=_cmd_report)
+
+    cmp_ = sub.add_parser("compare", help="paired comparison of two scored runs")
+    cmp_.add_argument("run_a")
+    cmp_.add_argument("run_b")
+    cmp_.add_argument("--name-a", default=None)
+    cmp_.add_argument("--name-b", default=None)
+    cmp_.add_argument("--resamples", type=int, default=2000)
+    cmp_.add_argument("--out", default=None)
+    cmp_.set_defaults(fn=_cmd_compare)
+
+    sv = sub.add_parser("serve", help="serve an adapter over the HTTP protocol")
+    sv.add_argument("--adapter", required=True)
+    sv.add_argument("--adapter-config", default=None)
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8080)
+    sv.set_defaults(fn=_cmd_serve)
 
     a = p.parse_args(argv)
     a.fn(a)

@@ -13,12 +13,13 @@ including ours: real data with expert or authority answers, a sealed test
 nobody tunes against, and published losses as well as wins.
 [docs/01-method.md](docs/01-method.md) explains how.
 
-## Status: legal pack v0.2
+## Status: legal pack and harness v0.3
 
 The first pack is a fictional 25-lawyer law firm whose files are real legal
 documents. 9 of its 14 jobs are built from verified data; 5 are defined with a
-data plan. The evaluation harness that runs systems against the jobs is not
-built yet; its design is proposed in [docs/10-harness.md](docs/10-harness.md).
+data plan. The evaluation harness runs any system on the jobs, scores the
+answers by the published pass rules and reports the results with intervals
+([docs/10-harness.md](docs/10-harness.md)).
 
 | Job | Track | Data | Status |
 | --- | --- | --- | --- |
@@ -49,7 +50,14 @@ export FULLSHIFT_SEAL_KEY=...              # the benchmark owner's secret (see d
 fullshift build legal                      # data/built/legal (corpus, dev, validation) + sealed/legal
 fullshift validate data/built/legal --sealed sealed/legal
 fullshift stats data/built/legal
+
+fullshift run --adapter bm25 --split dev     # run a system (here the open BM25 baseline)
+fullshift score results/<run-id>             # score its answers by docs/06-pass-rules.md
+fullshift report results/<run-id>            # report.md with pass rate, critical errors, intervals
 ```
+
+Any system joins through an adapter: a Python class or an HTTP service with six
+calls ([docs/10-harness.md](docs/10-harness.md) 10.4).
 
 Nothing downloaded or built is ever committed: `data/`, `sealed/` and
 `results/` are git-ignored, and sealed jobs never leave the benchmark owner's
@@ -68,7 +76,7 @@ machine.
 | [07 Governance](docs/07-governance.md) | Benchmark owner, seal key, pre-registration, versions, licences, release checklist |
 | [08 Extending](docs/08-extending.md) | Adding jobs, job types and packs |
 | [09 Status](docs/09-status.md) | What is built, what is verified on real data, open points |
-| [10 Harness (proposal)](docs/10-harness.md) | Adapter protocol, modes, run protocol, records, statistics, acceptance tests ([response schema](docs/response.schema.json)) |
+| [10 Harness](docs/10-harness.md) | Adapter protocol, modes, run protocol, records, statistics, acceptance tests ([response schema](docs/response.schema.json)) |
 
 ## Repository layout
 
@@ -80,7 +88,17 @@ fullshift/
   validate.py           checks every job against the corpus
   fetch.py              downloads the verified datasets
   stats.py              sample-size arithmetic
+  textmatch.py          normalisation, tokens and matching of the pass rules
   cli.py                the fullshift command
+  harness/
+    adapter.py          the adapter protocol (Python and HTTP), loading adapters
+    runner.py           runs a system on job cards, writes responses
+    score.py            the pass rules of docs/06-pass-rules.md
+    report.py           pass rates, intervals, comparisons
+    baselines.py        oracle, null and BM25 adapters
+    gaming.py           adapters that try to cheat (CI checks they fail)
+    grounded.py         numbered passages, quote check (shared by answerers)
+    answerer.py, llm.py component mode: the reference answerer and its model clients
   packs/legal/
     pack.toml           the firm, its folders and personas
     catalogue.toml      the 14 jobs: real job, track, pass rule, status

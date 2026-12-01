@@ -83,7 +83,9 @@ about 40% of each job type.
    repository's code and documentation are under the Apache License 2.0; the
    names are covered by [TRADEMARKS.md](../TRADEMARKS.md). Registering "Full
    Shift" as a trademark needs a clearance search first.
-7. **Evaluation harness.** Not built. The pass rules it must implement are
-   defined in [06-pass-rules.md](06-pass-rules.md) and the response format in
-   [response.schema.json](response.schema.json); a design is proposed in
-   [10-harness.md](10-harness.md), with decisions still open (10.12).
+7. **Evaluation harness.** Built in 0.3.0 ([10-harness.md](10-harness.md)):
+   runner, scorer, reports, comparisons, oracle, null, BM25 and gaming adapters,
+   component mode. Unit tests cover every pass rule and error name; the
+   `data-check` workflow checks the oracle, the gaming adapters and BM25 on the
+   real datasets. Not built: closed-book mode, MCP and operator adapters, T7 and
+   T8 jobs. Decisions still open: 10.12.
