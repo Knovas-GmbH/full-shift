@@ -48,6 +48,7 @@ data-check workflow.
 | Licence | CC BY-NC-SA 4.0 (`non-commercial`) |
 | Home | https://huggingface.co/datasets/maastrichtlawtech/bsard |
 | Fetched as | `data/raw/bsard/corpus.jsonl`, `questions.jsonl` (all splits merged; `_split` records the original split) |
+| Checks | The questions file on Hugging Face holds about 114,000 rows; only the `train` (886) and `test` (222) splits are the jurist-labelled citizen questions, and only those are used. The build notes count the rows left out |
 | Builders rely on | corpus: id, article text, reference; questions: id, question, ids of relevant articles |
 | As of | Belgian law as of May 2021, per the dataset authors |
 | Jobs | L-01 (French citizen questions), only with `--include-non-commercial` |

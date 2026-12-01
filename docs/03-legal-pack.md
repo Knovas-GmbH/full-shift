@@ -53,7 +53,7 @@ recalls a provision by its heading but not its number.
 | Citation | `§ 573c BGB` | that statute section | 200 sections, random |
 | Heading | `Fristen der ordentlichen Kündigung` | every section with that heading in the selected codes | 200 sections, random |
 | Case number | `Bundesgerichtshof, VIII ZR 123/20` | that decision | 200 decisions, random |
-| Citizen question (French) | a real question a Belgian citizen asked | every article jurists marked relevant | 400 questions; only with `--include-non-commercial` |
+| Citizen question (French) | a real question a Belgian citizen asked | every article jurists marked relevant | all 1,108 questions of BSARD's train and test splits; only with `--include-non-commercial` |
 
 Statutes come from 20 codes (BGB, HGB, ZPO, StGB, StPO, GmbHG, AktG, InsO, UWG,
 KSchG, BetrVG, ArbGG, GG, VwGO, AO, UStG, EStG, MarkenG, UrhG, PatG); sections
@@ -225,8 +225,8 @@ C: real contracts, edited by the benchmark.
 
 ## 3.4 Expected size
 
-With the full datasets and default settings, the builders produce, before
-splitting: L-01 600 German jobs (plus up to 400 French), L-02 about 100, L-04
-510, L-06 up to 180, L-07 about 100, L-08 and L-09 up to 18 × 120 each, L-11 up
-to 200, L-12 60. Exact counts are written to `manifest.json` at every build;
-the counts of the latest verified build are in [09-status.md](09-status.md).
+Verified on the real data (1 December 2026, default settings): L-01 French
+1,108, L-02 575, L-04 510, L-06 180, L-07 94, L-08 1,945, L-09 1,875, L-12 60.
+With Open Legal Data, L-01 adds up to 600 German jobs and L-11 up to 200.
+Exact counts are written to `manifest.json` at every build; details and the
+comparison with the size targets are in [09-status.md](09-status.md).
