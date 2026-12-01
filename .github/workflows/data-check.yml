@@ -1,0 +1,65 @@
+# Downloads the real datasets, builds the legal pack and validates every job
+# against the real documents. Only counts and field names are logged; no job,
+# corpus or sealed file is uploaded, because this repository is public.
+#
+# Open Legal Data on Hugging Face is gated: add a repository secret HF_TOKEN
+# from an account that accepted the dataset's terms, or that step is skipped.
+
+name: data-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_config:
+        description: "Open Legal Data dump (add -1k for the small sample)"
+        default: "dump-20260520-1k"
+  push:
+    branches-ignore: [main]
+    paths:
+      - "fullshift/**"
+      - ".github/workflows/data-check.yml"
+
+jobs:
+  legal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      OLD_CONFIG: ${{ inputs.old_config || 'dump-20260520-1k' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e '.[hf]'
+
+      - name: Fetch CUAD (Zenodo)
+        run: fullshift fetch legal --sources cuad
+
+      - name: Fetch BSARD (Hugging Face)
+        continue-on-error: true
+        run: fullshift fetch legal --sources bsard
+
+      - name: Fetch Open Legal Data (Hugging Face, gated)
+        continue-on-error: true
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "::notice::HF_TOKEN not set, Open Legal Data skipped"; exit 0; fi
+          fullshift fetch legal --sources openlegaldata --old-config "$OLD_CONFIG"
+
+      - name: Show the field names of every downloaded file
+        run: |
+          for f in data/raw/bsard/*.jsonl data/raw/openlegaldata/*.jsonl; do
+            [ -f "$f" ] || continue
+            echo "== $f"; python -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(sorted(r.keys()))" "$f"
+          done
+
+      - name: Build the legal pack with a throwaway seal key
+        run: |
+          export FULLSHIFT_SEAL_KEY="$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          fullshift build legal --include-non-commercial --sealed-out /tmp/sealed
+
+      - name: Validate every job against the real documents
+        run: fullshift validate data/built/legal --sealed /tmp/sealed
+
+      - name: Summary
+        run: fullshift stats data/built/legal

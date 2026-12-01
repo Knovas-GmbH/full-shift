@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "full-shift"
+version = "0.1.0"
+description = "Full Shift: a benchmark of real knowledge-work jobs for company knowledge systems"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Only needed to download datasets that are hosted on Hugging Face.
+hf = ["datasets>=2.19"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+fullshift = "fullshift.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fullshift*"]
+
+[tool.setuptools.package-data]
+"fullshift.packs.legal" = ["*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
