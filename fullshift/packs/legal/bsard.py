@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Legal jobs from BSARD: real legal questions from Belgian citizens, matched by
 jurists to statutory articles (French). Licence CC BY-NC-SA 4.0: these jobs are
 marked non-commercial and are only built with --include-non-commercial; they

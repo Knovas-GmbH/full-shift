@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """The job card: the explainable unit of the benchmark.
 
 Every benchmark item is one real task someone in a company does. A card says

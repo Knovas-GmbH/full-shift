@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Test fixtures: tiny SYNTHETIC records in the exact formats the builders read.
 
 They are not benchmark data. They only check that builders parse each format

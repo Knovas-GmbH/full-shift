@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Text helpers used by the builders. Pure standard library."""
 
 from __future__ import annotations

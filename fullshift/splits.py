@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Assigning jobs to dev, validation and sealed splits.
 
 Split assignment is a keyed hash of the job's group, so:

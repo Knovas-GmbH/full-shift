@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Shared machinery for pack builders: catalogue, job cards, splits, output files."""
 
 from __future__ import annotations

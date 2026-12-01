@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Download the verified datasets. Run where the internet is reachable.
 
 Downloads go to data/raw/ (git-ignored). Nothing downloaded is ever committed:

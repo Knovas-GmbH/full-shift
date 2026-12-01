@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Legal jobs from Open Legal Data: German laws, court decisions and the
 citations between them (https://openlegaldata.io, ODbL 1.0).
 

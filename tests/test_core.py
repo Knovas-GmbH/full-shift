@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 import json
 
 from fullshift.jobcard import JobCard, Source, json_schema
@@ -55,3 +58,26 @@ def test_sample_sizes_match_the_method_document():
     assert jobs_for_paired_difference(0.10, 0.20) == 155
     assert jobs_for_paired_difference(0.10, 0.30, power=0.9) == 312
     assert round(zero_error_upper_bound(300), 3) == 0.01
+
+
+def test_corpus_ids_and_paths_must_be_unique():
+    from fullshift.types import Document
+    from fullshift.validate import check_corpus
+    docs = [Document(id="a", title="A", text="x", path="/f/a.txt"),
+            Document(id="b", title="B", text="y", path="/f/a.txt"),
+            Document(id="a", title="A2", text="z", path="/f/c.txt"),
+            Document(id="d", title="D", text="w", path="")]
+    problems = check_corpus(docs)
+    assert any("duplicate path" in p for p in problems)
+    assert any("duplicate document id" in p for p in problems)
+    assert any("has no path" in p for p in problems)
+    assert check_corpus(docs[:1]) == []
+
+
+def test_response_schema_is_json_and_covers_every_job_type():
+    import json
+    from pathlib import Path
+    from fullshift.jobcard import JOB_TYPES
+    schema = json.loads((Path(__file__).parent.parent / "docs" / "response.schema.json").read_text())
+    assert set(JOB_TYPES) <= set(schema["$defs"])
+    assert {r["if"]["properties"]["job_type"]["const"] for r in schema["allOf"]} == set(JOB_TYPES)

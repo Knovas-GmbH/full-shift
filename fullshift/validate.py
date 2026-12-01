@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Checks that built jobs are sound: cards complete, every gold document present
 in the corpus, every gold span matching the document text character for
 character."""
@@ -74,13 +77,30 @@ def check_card(card: JobCard, corpus: dict[str, Document]) -> list[str]:
     return errors
 
 
+def check_corpus(docs: list[Document]) -> list[str]:
+    """Ids and paths must be unique and paths present: harnesses map the file
+    paths a system reports back to document ids (docs/10-harness.md)."""
+    problems, ids, paths = [], set(), set()
+    for d in docs:
+        if d.id in ids:
+            problems.append(f"corpus: duplicate document id {d.id}")
+        ids.add(d.id)
+        if not d.path:
+            problems.append(f"corpus: document {d.id} has no path")
+        elif d.path in paths:
+            problems.append(f"corpus: duplicate path {d.path} ({d.id})")
+        paths.add(d.path)
+    return problems
+
+
 def validate_dir(built: Path, sealed: Path | None = None) -> tuple[int, list[str]]:
-    from .corpus import load_corpus
-    corpus = load_corpus(built / "corpus.jsonl")
+    from .corpus import read_corpus
+    docs = list(read_corpus(built / "corpus.jsonl"))
+    corpus = {d.id: d for d in docs}
     files = sorted((built / "jobs").glob("*.jsonl"))
     if sealed and (sealed / "jobs.jsonl").exists():
         files.append(sealed / "jobs.jsonl")
-    n, problems = 0, []
+    n, problems = 0, check_corpus(docs)
     for f in files:
         for card in read_jobs(f):
             n += 1

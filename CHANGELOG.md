@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 (2026-12-01)
+
+Jobs and builders unchanged; the contract with an evaluation harness is now complete.
+
+- Licence: Apache License 2.0 for code and documentation, NOTICE, names and
+  results policy (TRADEMARKS.md), CONTRIBUTING.md with DCO sign-off, SPDX headers.
+- Pass rules made exact: tokens, token F1, offsets after normalisation,
+  numbers, whole-word matching; passages over 3,000 characters cannot hit a
+  span; each piece of evidence counts once in precision; up to 3 values per
+  field; `not_found` status for answers; error names; responses that cannot
+  be scored.
+- `docs/response.schema.json`: what a system returns for each job type.
+- `docs/10-harness.md`: proposed harness (adapter protocol, modes, run
+  protocol, records, statistics, acceptance tests). Not built.
+- `fullshift validate` checks that document ids and paths are unique.
+
 ## 0.1.0 (2026-12-01)
 
 First version: the legal pack (a 25-lawyer firm).

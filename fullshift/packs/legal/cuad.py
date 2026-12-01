@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Legal jobs from CUAD: 510 real commercial contracts labelled by lawyers.
 
 Input: CUAD_v1.json (SQuAD 2.0 format) from the CUAD v1 release

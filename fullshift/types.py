@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Benchmark data types: the company's documents and the source changes replayed
 for freshness jobs."""
 

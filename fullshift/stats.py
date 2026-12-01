@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Sample-size arithmetic used to size the benchmark. See docs/01-method.md, section 6."""
 
 from __future__ import annotations

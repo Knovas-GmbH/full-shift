@@ -13,12 +13,12 @@ including ours: real data with expert or authority answers, a sealed test
 nobody tunes against, and published losses as well as wins.
 [docs/01-method.md](docs/01-method.md) explains how.
 
-## Status: legal pack v0.1
+## Status: legal pack v0.2
 
 The first pack is a fictional 25-lawyer law firm whose files are real legal
 documents. 9 of its 14 jobs are built from verified data; 5 are defined with a
 data plan. The evaluation harness that runs systems against the jobs is not
-part of this version.
+built yet; its design is proposed in [docs/10-harness.md](docs/10-harness.md).
 
 | Job | Track | Data | Status |
 | --- | --- | --- | --- |
@@ -68,6 +68,7 @@ machine.
 | [07 Governance](docs/07-governance.md) | Benchmark owner, seal key, pre-registration, versions, licences, release checklist |
 | [08 Extending](docs/08-extending.md) | Adding jobs, job types and packs |
 | [09 Status](docs/09-status.md) | What is built, what is verified on real data, open points |
+| [10 Harness (proposal)](docs/10-harness.md) | Adapter protocol, modes, run protocol, records, statistics, acceptance tests ([response schema](docs/response.schema.json)) |
 
 ## Repository layout
 
@@ -97,5 +98,14 @@ The benchmark uses third-party datasets under their own licences: CUAD (CC BY
 non-commercial: internal use only unless the authors agree). Every job card
 records its sources and licence class. See [docs/04-datasets.md](docs/04-datasets.md).
 
-The licence for this repository's own code and documentation has not been
-chosen yet.
+## Licence
+
+Code and documentation: [Apache License 2.0](LICENSE). Copyright 2026 Knovas
+GmbH; keep the [NOTICE](NOTICE) file in copies and derivative works.
+
+The names "Full Shift" and "Knovas" are not licensed. You may say you ran
+Full Shift and publish self-run results; "verified" or sealed-test results
+come only from the benchmark owner. See [TRADEMARKS.md](TRADEMARKS.md).
+Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Datasets keep their own licences (above), whatever the licence of this repository.

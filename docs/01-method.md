@@ -132,6 +132,7 @@ score triggers an overfitting review. Details: [07-governance.md](07-governance.
 4. Versions, settings, dates and logs are published with results.
 5. Named vendors receive their results 30 days before publication and may propose a better setup.
 6. Scoring is rule-based wherever possible; where a language-model judge is needed, it is a model none of the tested systems uses, its prompt is published, and people check 10% of its verdicts.
+7. Every result names its mode: product (each system end to end) or component (only the knowledge layer differs, one reference answerer for all). See [10-harness.md](10-harness.md) 10.5.
 
 ## 1.9 Threats to validity
 

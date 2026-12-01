@@ -7,7 +7,7 @@ legal pack with a throwaway seal key and validated every job: every gold
 document present in the corpus, every gold span equal to the document text at
 its offsets.
 
-Build of 1 December 2026, builder 0.1.0, with `--include-non-commercial`:
+Build of 1 December 2026, builder 0.1.0 (jobs unchanged in 0.2.0), with `--include-non-commercial`:
 
 | | |
 | --- | --- |
@@ -79,7 +79,11 @@ about 40% of each job type.
    definitions word for word, so its word overlap with the clauses is high; the
    "short" forms are the realistic ones. Results should be reported per form.
 6. **Licences.** BSARD is non-commercial: internal use only unless the authors
-   agree. Jobs derived from Open Legal Data are share-alike (ODbL). The licence
-   of this repository's own code and documentation is not chosen yet.
-7. **Evaluation harness.** Not part of this version. The pass rules it must
-   implement are defined in [06-pass-rules.md](06-pass-rules.md).
+   agree. Jobs derived from Open Legal Data are share-alike (ODbL). This
+   repository's code and documentation are under the Apache License 2.0; the
+   names are covered by [TRADEMARKS.md](../TRADEMARKS.md). Registering "Full
+   Shift" as a trademark needs a clearance search first.
+7. **Evaluation harness.** Not built. The pass rules it must implement are
+   defined in [06-pass-rules.md](06-pass-rules.md) and the response format in
+   [response.schema.json](response.schema.json); a design is proposed in
+   [10-harness.md](10-harness.md), with decisions still open (10.12).

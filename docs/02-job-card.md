@@ -36,6 +36,11 @@ in `corpus.jsonl`, and `text` of a span always equals `document.text[start:end]`
 
 ## 2.2 Job types: what `input` and `gold` contain
 
+What a system returns for each type is defined in
+[response.schema.json](response.schema.json) and scored by
+[06-pass-rules.md](06-pass-rules.md). A system only ever receives `input`
+([10-harness.md](10-harness.md) 10.4).
+
 **lookup**: find a passage.
 
 ```json

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Reading and writing corpora (one JSON document per line)."""
 
 from __future__ import annotations

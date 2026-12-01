@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """The legal pack: a fictional 25-lawyer firm whose files are real legal data."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Knovas GmbH
+
 """Command line: fetch data, build packs, validate jobs, print catalogue and statistics.
 
   fullshift fetch legal                 download the verified datasets into data/raw

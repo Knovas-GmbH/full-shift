@@ -59,7 +59,18 @@ A score is always reported with the benchmark version, the date and the input ha
 Published results state the licence classes of the jobs behind them. Results
 on non-commercial jobs are never used in marketing.
 
-## 7.6 Release checklist
+## 7.6 Licence and names
+
+Code and documentation are under the Apache License 2.0; Knovas GmbH keeps the
+copyright, and the [NOTICE](../NOTICE) file must travel with every copy. The
+licence grants no rights to the names "Full Shift" and "Knovas"
+([TRADEMARKS.md](../TRADEMARKS.md)): only the benchmark owner's runs may be
+called verified or sealed-test results. The sealed jobs are never published
+and are not covered by the licence. Contributions come in under the same
+licence with a Developer Certificate of Origin sign-off
+([CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+## 7.7 Release checklist
 
 - [ ] Catalogue frozen and reviewed by the pack's practitioner
 - [ ] Gold sample checked by reviewers (at least 50 jobs per pack, disagreements recorded)
