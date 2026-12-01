@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Legal build: court decisions from the full Open Legal Data dump are now
+  reservoir-sampled (at most `--max-cases` cited and `--max-cases` other
+  decisions in memory, only the fields used). Before, every decision citing a
+  selected book was held in memory, which exhausted RAM on the full dump; CI
+  only builds the 1k sample. Progress is printed every 50,000 decisions.
+
 ## 0.3.0 (2026-12-01)
 
 The evaluation harness (docs/10-harness.md). Jobs and builders unchanged.

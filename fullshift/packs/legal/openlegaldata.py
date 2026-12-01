@@ -175,43 +175,52 @@ def build(b: PackBuild, raw: Path, seed: int, overrides: dict[str, str], books: 
     if cases_path.exists():
         b.record_input(cases_path)
         wanted = set().union(*citing.values()) if citing else set()
+        # The full dump holds hundreds of thousands of decisions, most of which cite a
+        # selected book. Keep at most max_cases of each kind in memory (reservoir samples),
+        # and only the fields the build uses, so memory stays bounded.
+        cited: list[dict[str, Any]] = []
         pool: list[dict[str, Any]] = []
+        seen = {"cited": 0, "pool": 0}
         first = True
-        for rec in iter_jsonl(cases_path):
+        for n, rec in enumerate(iter_jsonl(cases_path), 1):
             if first:
                 _require(rec, ["cases.id", "cases.file_number", "cases.text"], overrides, str(cases_path))
                 first = False
-            cid = str(_field(rec, "cases.id", overrides))
+            if n % 50000 == 0:
+                print(f"[legal] Open Legal Data: {n} decisions read", flush=True)
             aliases = _aliases(rec, "cases", overrides)
-            item = {"id": cid, "rec": rec, "aliases": aliases}
-            if aliases & wanted:
-                cases[cid] = item
-            elif len(pool) < max_cases * 3:
-                pool.append(item)
-        rng.shuffle(pool)
-        for item in pool:
+            kind, sample = ("cited", cited) if aliases & wanted else ("pool", pool)
+            seen[kind] += 1
+            slot = len(sample) if len(sample) < max_cases else rng.randrange(seen[kind])
+            if slot >= max_cases:
+                continue
+            item = {"id": str(_field(rec, "cases.id", overrides)), "aliases": aliases,
+                    "rec": {k: _field(rec, f"cases.{k}", overrides)
+                            for k in ("text", "court", "file_number", "date", "ecli")}}
+            if slot == len(sample):
+                sample.append(item)
+            else:
+                sample[slot] = item
+        for item in cited + pool:
             if len(cases) >= max_cases:
                 break
             cases.setdefault(item["id"], item)
-        if len(cases) > max_cases:
-            keep = sorted(cases)
-            rng.shuffle(keep)
-            cases = {k: cases[k] for k in keep[:max_cases]}
         for cid, item in cases.items():
             for a in item["aliases"]:
                 case_alias[a] = cid
             rec = item["rec"]
-            text = _clean(str(_field(rec, "cases.text", overrides) or ""))
-            court = normalize(str(_field(rec, "cases.court", overrides) or ""))
-            fn = normalize(str(_field(rec, "cases.file_number", overrides) or ""))
-            date = str(_field(rec, "cases.date", overrides) or "")
+            text = _clean(str(rec["text"] or ""))
+            court = normalize(str(rec["court"] or ""))
+            fn = normalize(str(rec["file_number"] or ""))
+            date = str(rec["date"] or "")
             item.update(text=text, court=court, file_number=fn, date=date)
+            del item["rec"]
             b.add_doc(Document(
                 id=f"old-case-{slugify(cid, 60)}", title=f"{court} {fn} vom {date}".strip(), text=text,
                 path=f"{CASE_FOLDER}/{slugify(court, 40)}/{slugify(fn, 40)}.md", lang="de",
                 source="openlegaldata", licence="ODbL-1.0", tier="A",
                 meta={"court": court, "file_number": fn, "date": date,
-                      "ecli": _field(rec, "cases.ecli", overrides)}))
+                      "ecli": rec["ecli"]}))
         b.note(f"Open Legal Data: {len(cases)} court decisions in the corpus")
 
     citers = {lid: {case_alias[k] for k in keys if k in case_alias} for lid, keys in citing.items()}
