@@ -32,7 +32,28 @@ Build of 1 December 2026, builder 0.1.0 (jobs unchanged in 0.2.0), with `--inclu
 
 Without non-commercial data (the default), the pack has 5,239 jobs.
 
-## 9.2 Not yet verified on real data
+## 9.2 The harness on the real data
+
+The same workflow ran the harness on the real build (dev and validation splits,
+1 December 2026, harness 0.3.0):
+
+| System | Jobs | Passed | Expected |
+| --- | ---: | ---: | --- |
+| Oracle (returns the gold answer) | 3,940 | 3,940 | all: the scorer accepts every gold answer |
+| Whole documents as passages (L-02) | 317 | 0 | none |
+| Best passage repeated (L-02) | 317 | 0 | none |
+| Paraphrased quotes (L-08) | 1,238 | 0 | none |
+| 10 values per field (L-04, L-07) | 376 | 0 | none |
+| Answers every L-09 question | 1,193 | 0 | none |
+| Ignores changes (L-12) | 42 | 0 | none |
+| Null (dev) | 2,742 | 873 | exactly the jobs whose right answer is empty |
+| BM25, no language model (dev) | 2,742 | 216 (7.9%) | a floor, not a competitor |
+
+Every job of every run had a valid response. BM25 passes 31.7% of L-01 and
+64.1% of L-06 but almost no answer or checklist jobs: without a language model
+it answers every L-09 question, so its critical-error rate is 39%.
+
+## 9.3 Not yet verified on real data
 
 **Open Legal Data (L-01 German, L-11).** The dataset is gated on Hugging Face,
 and the repository has no `HF_TOKEN` secret yet, so the data check skipped it.
@@ -45,7 +66,7 @@ the `data-check` workflow. If a field name differs, the build stops and names
 it; fix with `--field-map` or by adding the name to `FIELDS` in
 `fullshift/packs/legal/openlegaldata.py`.
 
-## 9.3 Size against the targets
+## 9.4 Size against the targets
 
 Target: 300 sealed jobs per track ([01-method.md](01-method.md) 1.6). Sealed is
 about 40% of each job type.
@@ -61,7 +82,7 @@ about 40% of each job type.
 | T7 Agent access | 0 | 0 | L-13 planned |
 | T8 Operations | 0 | 0 | L-14, with the harness |
 
-## 9.4 Open points
+## 9.5 Open points
 
 1. **Practitioner review.** A lawyer should review the catalogue wording and a
    sample of at least 50 jobs per job type before v1.0, recording any

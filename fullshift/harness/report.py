@@ -61,8 +61,8 @@ def summarize(rows: list[Score], resamples: int = 2000, intervals: bool = True) 
     lat = [r["latency_ms"] for r in rows if isinstance(r.get("latency_ms"), (int, float))]
     if lat:
         lat.sort()
-        out["latency_ms_p50"] = statistics.median(lat)
-        out["latency_ms_p95"] = lat[min(len(lat) - 1, int(0.95 * len(lat)))]
+        out["latency_ms_p50"] = round(statistics.median(lat), 1)
+        out["latency_ms_p95"] = round(lat[min(len(lat) - 1, int(0.95 * len(lat)))], 1)
     return out
 
 
