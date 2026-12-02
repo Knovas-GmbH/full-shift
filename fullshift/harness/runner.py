@@ -165,8 +165,12 @@ class Runner:
         self.log("load: reset and upload")
         self.adapter.reset()
         docs = [public_document(d.to_dict()) for d in corpus.values()]
+        t0 = time.time()
         for i in range(0, len(docs), self.cfg.batch_size):
             self.adapter.upsert(docs[i:i + self.cfg.batch_size])
+            n = min(i + self.cfg.batch_size, len(docs))
+            if n == len(docs) or (n // self.cfg.batch_size) % 10 == 0:
+                self.log(f"load: {n}/{len(docs)} documents handed over ({time.time() - t0:.0f}s)")
         waited, ready = self.wait_ready(self.cfg.ready_timeout_s)
         self.log(f"load: ready={ready} after {waited:.0f}s")
 
