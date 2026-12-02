@@ -95,10 +95,10 @@ def _call_with_timeout(fn: Callable[[], Any], timeout: float) -> Any:
 
 
 class Runner:
-    def __init__(self, cfg: RunConfig, adapter: Adapter, system: Any = None, log: Callable[[str], None] = print):
+    def __init__(self, cfg: RunConfig, adapter: Adapter, system: Any = None, log: Callable[[str], None] | None = None):
         self.cfg, self.adapter = cfg, adapter
         self.system = system or adapter        # what answers jobs (the adapter, or a component-mode wrapper)
-        self.log = log
+        self.log = log or (lambda m: print(m, flush=True))
         self._key = secrets.token_bytes(32)
 
     def run_job_id(self, card_id: str) -> str:
@@ -282,5 +282,5 @@ class Runner:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def run(cfg: RunConfig, adapter: Adapter, system: Any = None, log: Callable[[str], None] = print) -> Path:
+def run(cfg: RunConfig, adapter: Adapter, system: Any = None, log: Callable[[str], None] | None = None) -> Path:
     return Runner(cfg, adapter, system, log).run()
