@@ -152,6 +152,8 @@ class Runner:
             self._write(sealed_dir / "responses.jsonl", sealed)
             run["sealed_records"] = "written to the sealed directory"
         run["finished"] = _now()
+        end_info = self.adapter.info() or {}
+        run["system_at_end"] = {k: end_info[k] for k in ("warnings", "client") if k in end_info}
         run["outcomes"] = {k: sum(1 for r in records if r["outcome"] == k)
                            for k in ("ok", "timeout", "error", "transport")}
         (out_dir / "run.json").write_text(json.dumps(run, indent=2, ensure_ascii=False))
