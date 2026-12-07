@@ -315,3 +315,15 @@ def test_report_with_references(built, tmp_path):
                                            "source": "paper X, table 2"}]}))
     cli.main(["ring1", "report", str(out), "--references", str(refs)])
     assert "paper X, table 2" in (out / "report.md").read_text()
+
+
+def test_query_groups_are_reported(tmp_path):
+    s = RingSet("grp", "internal", "de", {"1": {"text": "Mietvertrag Kündigung"}, "2": {"text": "Erbschaft Testament"}},
+                {"a": "Kündigung", "b": "Testament", "n": "nichts da"}, {"a": {"1": 2}, "b": {"2": 1}},
+                {"query_groups": {"a": "miete", "b": "erbe", "n": "negative"}})
+    write_set(s, tmp_path / "b")
+    out = r1.run(r1.Ring1Config(root=tmp_path / "b", profile="internal", out=tmp_path / "r", ready_poll_s=0.01),
+                 Ring1BM25Adapter(), log=lambda m: None)
+    m = json.loads((out / "metrics.json").read_text())["sets"]["grp"]
+    assert set(m["groups"]) == {"miete", "erbe"} and m["no_answer_queries"]["queries"] == 1
+    assert "grp by query group" in (out / "report.md").read_text()

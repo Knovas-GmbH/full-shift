@@ -93,6 +93,9 @@ class Ring1Runner:
         verified = True
         if cfg.profile == "internal":
             if not cfg.skip_load:
+                # As in the job harness: reset, then load. A system that syncs (only
+                # changed documents are sent again) keeps its knowledge base.
+                self.adapter.reset()
                 self._load([d for s in sets for d in s.documents()])
             for s in sets:
                 records += self._run_set(s)
@@ -252,6 +255,15 @@ def score(records: list[dict[str, Any]], sets: dict[str, RingSet], resamples: in
         entry = {"queries": len(rows), "errors": sum(1 for r in recs if r.get("error")),
                  "metrics": metrics.summarize(rows, resamples, seed) if rows else {},
                  "latency_ms": _percentiles(lat)}
+        groups = s.meta.get("query_groups") or {}
+        if groups:
+            per: dict[str, list[dict[str, float]]] = {}
+            for r in recs:
+                if r["query_id"] in judged:
+                    per.setdefault(groups.get(r["query_id"], "other"), []).append(
+                        metrics.per_query(r["ranking"], s.qrels[r["query_id"]]))
+            entry["groups"] = {g: {"queries": len(v), **{m: metrics.mean([x[m] for x in v]) for m in metrics.METRICS}}
+                               for g, v in sorted(per.items())}
         if unjudged_hits:
             entry["no_answer_queries"] = {"queries": len(unjudged_hits),
                                           "returned_nothing": sum(1 for n in unjudged_hits if n == 0)}
@@ -373,6 +385,12 @@ def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dic
             n = e["no_answer_queries"]
             lines.append(f"- {name}: {n['queries']} queries have no relevant document; "
                          f"{n['returned_nothing']} of them returned nothing (not part of the metrics).")
+    for name, e in result["sets"].items():
+        if e.get("groups"):
+            lines += ["", f"### {name} by query group", "", "| Group | Queries | nDCG@10 | Recall@50 | MRR@10 |",
+                      "| --- | ---: | ---: | ---: | ---: |"]
+            for g, v in e["groups"].items():
+                lines.append(f"| {g} | {v['queries']} | {v['ndcg_at_10']:.3f} | {v['recall_at_50']:.3f} | {v['mrr_at_10']:.3f} |")
     notes = [(n, s) for n, s in run["sets"].items() if s.get("overlap") or s.get("warnings")]
     if notes:
         lines += ["", "## Notes on the data", ""]
