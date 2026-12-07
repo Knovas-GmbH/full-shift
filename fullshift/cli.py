@@ -17,6 +17,14 @@
   fullshift report results/<run-id>                            report.json and report.md
   fullshift compare results/<run-a> results/<run-b>            paired comparison
   fullshift serve --adapter bm25 --port 8080                   serve an adapter over HTTP
+
+  fullshift ring1 fetch                                   download ring 1 sources into data/raw/ring1
+  fullshift ring1 build                                   build internal and public sets into data/ring1
+  fullshift ring1 run --profile internal --adapter ring1-bm25 [--previous results/ring1/<run>]
+  fullshift ring1 run --profile public --adapter ring1-bm25   wipe, check empty, load, run, per set
+  fullshift ring1 report results/ring1/<run> [--references refs.json]
+  fullshift ring1 compare results/ring1/<a> results/ring1/<b>
+  fullshift ring1 repeat-check results/ring1/<a> results/ring1/<b>
 """
 
 from __future__ import annotations
@@ -198,6 +206,53 @@ def _cmd_serve(a: argparse.Namespace) -> None:
     server.serve_forever()
 
 
+def _cmd_ring1(a: argparse.Namespace) -> None:
+    from .ring1 import runner as r1
+    if a.action == "fetch":
+        from .ring1.fetch import fetch_all
+        fetch_all(Path(a.raw), [x for x in a.sets.split(",") if x])
+    elif a.action == "build":
+        from .ring1.data import write_set
+        from .ring1.sets import build_all, check_budget
+        built = build_all(Path(a.raw), a.sets.split(","), seed=a.seed, budget=a.budget)
+        for name, profiles in built.items():
+            for s in profiles.values():
+                d = write_set(s, Path(a.out))
+                warn = f"  WARN {'; '.join(s.meta['warnings'])}" if s.meta.get("warnings") else ""
+                print(f"{s.profile:8} {name:11} {len(s.corpus):6} docs {len(s.queries):5} queries "
+                      f"{s.chars():>11,} chars -> {d}{warn}")
+        total = check_budget([p["internal"] for p in built.values()], a.budget)
+        print(f"internal profile: {total:,} characters (budget {a.budget:,})")
+    elif a.action == "run":
+        from .harness.adapter import load_adapter
+        adapter = load_adapter(a.adapter, a.adapter_config)
+        cfg = r1.Ring1Config(root=Path(a.root), profile=a.profile, out=Path(a.out),
+                             sets=tuple(x for x in a.sets.split(",") if x), k=a.k, concurrency=a.concurrency,
+                             ready_poll_s=a.ready_poll, skip_load=a.skip_load, label=a.label, seed=a.seed,
+                             previous=Path(a.previous) if a.previous else None, limit_queries=a.limit_queries)
+        print(r1.run(cfg, adapter))
+    elif a.action == "report":
+        d = Path(a.dirs[0])
+        run = json.loads((d / "run.json").read_text(encoding="utf-8"))
+        result = json.loads((d / "metrics.json").read_text(encoding="utf-8"))
+        cmp_path = d / "compare.json"
+        comparison = json.loads(cmp_path.read_text()) if cmp_path.exists() else None
+        md = r1.report_markdown(run, result, comparison, r1.load_references(Path(a.references) if a.references else None))
+        (d / "report.md").write_text(md)
+        print(md)
+    elif a.action == "compare":
+        if len(a.dirs) != 2:
+            raise SystemExit("compare needs two run directories")
+        print(json.dumps(r1.compare_runs(Path(a.dirs[0]), Path(a.dirs[1])), indent=2))
+    elif a.action == "repeat-check":
+        if len(a.dirs) != 2:
+            raise SystemExit("repeat-check needs two run directories")
+        res = r1.repeat_check(Path(a.dirs[0]), Path(a.dirs[1]))
+        print(json.dumps(res, indent=2))
+        if not res["stable"]:
+            sys.exit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="fullshift", description="Full Shift benchmark tools")
     p.add_argument("--version", action="version", version=__version__)
@@ -302,7 +357,31 @@ def main(argv: list[str] | None = None) -> None:
     sv.add_argument("--port", type=int, default=8080)
     sv.set_defaults(fn=_cmd_serve)
 
+    r1 = sub.add_parser("ring1", help="ring 1: retrieval components (docs/11-ring1.md)")
+    r1.add_argument("action", choices=["fetch", "build", "run", "report", "compare", "repeat-check"])
+    r1.add_argument("dirs", nargs="*", help="run directories for report, compare, repeat-check")
+    r1.add_argument("--raw", default="data/raw/ring1")
+    r1.add_argument("--out", default=None, help="build: data/ring1; run: results/ring1")
+    r1.add_argument("--root", default="data/ring1", help="built sets")
+    r1.add_argument("--sets", default="", help="comma-separated; default all")
+    r1.add_argument("--seed", type=int, default=2027)
+    r1.add_argument("--budget", type=int, default=15_000_000, help="max characters of the internal profile")
+    r1.add_argument("--profile", choices=["internal", "public"], default="internal")
+    r1.add_argument("--adapter", default="ring1-bm25")
+    r1.add_argument("--adapter-config", default=None)
+    r1.add_argument("--k", type=int, default=50)
+    r1.add_argument("--concurrency", type=int, default=4)
+    r1.add_argument("--ready-poll", type=float, default=10.0)
+    r1.add_argument("--skip-load", action="store_true", help="internal: the system already holds these sets")
+    r1.add_argument("--previous", default=None, help="internal: compare with this earlier run")
+    r1.add_argument("--limit-queries", type=int, default=None, help="smoke test: first N queries per set")
+    r1.add_argument("--references", default=None, help="report: JSON of checked published numbers")
+    r1.add_argument("--label", default="")
+    r1.set_defaults(fn=_cmd_ring1)
+
     a = p.parse_args(argv)
+    if getattr(a, "cmd", None) == "ring1" and a.out is None:
+        a.out = "data/ring1" if a.action == "build" else "results/ring1"
     a.fn(a)
 
 

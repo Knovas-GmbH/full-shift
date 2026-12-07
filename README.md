@@ -77,6 +77,7 @@ machine.
 | [08 Extending](docs/08-extending.md) | Adding jobs, job types and packs |
 | [09 Status](docs/09-status.md) | What is built, what is verified on real data, open points |
 | [10 Harness](docs/10-harness.md) | Adapter protocol, modes, run protocol, records, statistics, acceptance tests ([response schema](docs/response.schema.json)) |
+| [11 Ring 1](docs/11-ring1.md) | Retrieval components: public sets, nDCG@10 / Recall@50 / MRR@10, internal and public profiles, wipe and empty check |
 
 ## Repository layout
 
