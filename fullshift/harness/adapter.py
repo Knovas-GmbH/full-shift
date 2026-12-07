@@ -168,6 +168,7 @@ BUILTIN = {
     "null": "fullshift.harness.baselines:NullAdapter",
     "oracle": "fullshift.harness.baselines:OracleAdapter",
     "bm25": "fullshift.harness.baselines:BM25Adapter",
+    "ring1-bm25": "fullshift.ring1.bm25:Ring1BM25Adapter",
 }
 
 

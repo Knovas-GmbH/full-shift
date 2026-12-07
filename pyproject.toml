@@ -16,7 +16,9 @@ dependencies = []
 [project.optional-dependencies]
 # Only needed to download datasets that are hosted on Hugging Face.
 hf = ["datasets>=2.19"]
-dev = ["pytest>=8"]
+# Ring 1 floor: German and English stemming for BM25.
+ring1 = ["snowballstemmer>=2.2"]
+dev = ["pytest>=8", "snowballstemmer>=2.2"]
 
 [project.scripts]
 fullshift = "fullshift.cli:main"

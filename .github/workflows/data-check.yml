@@ -91,3 +91,40 @@ jobs:
             fullshift score "$R" && python scripts/expect.py "$R" valid
             fullshift report "$R" --resamples 500 && cat "$R/report.md"
           done
+
+  # Ring 1: download the four public sources, build both profiles and print the
+  # counts. A data check only: no system is run here (benchmarks run by hand).
+  ring1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e '.[hf,ring1]'
+
+      - name: Fetch ring 1 sources
+        run: |
+          for s in cuad squad germanquad legalquad; do
+            fullshift ring1 fetch --sets $s || echo "::warning::ring 1 fetch of $s failed"
+          done
+
+      - name: Show the field names of every downloaded file
+        run: |
+          find data/raw/ring1 -type f \( -name '*.jsonl' -o -name '*.json' \) | sort | while read f; do
+            echo "== $f ($(du -h "$f" | cut -f1))"
+            case "$f" in
+              *.jsonl) python -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(sorted(r.keys()), r.get('_split'))" "$f" ;;
+              *.json) python -c "import json,sys; d=json.load(open(sys.argv[1])); print(sorted(d.keys()) if isinstance(d, dict) else type(d))" "$f" ;;
+            esac
+          done
+
+      - name: Build internal and public sets, check counts and the size budget
+        run: fullshift ring1 build
+
+      - name: Summary of every built set
+        run: |
+          for m in data/ring1/*/*/meta.json; do
+            python -c "import json,sys; m=json.load(open(sys.argv[1])); print({k: m.get(k) for k in ('profile','name','documents','queries','judged_queries','characters','fingerprint','warnings')})" "$m"
+          done
