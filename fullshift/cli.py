@@ -243,7 +243,8 @@ def _cmd_ring1(a: argparse.Namespace) -> None:
     elif a.action == "compare":
         if len(a.dirs) != 2:
             raise SystemExit("compare needs two run directories")
-        print(json.dumps(r1.compare_runs(Path(a.dirs[0]), Path(a.dirs[1])), indent=2))
+        cmp_ = r1.compare_runs(Path(a.dirs[0]), Path(a.dirs[1]))
+        print(json.dumps(cmp_, indent=2) if a.json else r1.compare_markdown(cmp_))
     elif a.action == "repeat-check":
         if len(a.dirs) != 2:
             raise SystemExit("repeat-check needs two run directories")
@@ -377,6 +378,7 @@ def main(argv: list[str] | None = None) -> None:
     r1.add_argument("--limit-queries", type=int, default=None, help="smoke test: first N queries per set")
     r1.add_argument("--references", default=None, help="report: JSON of checked published numbers")
     r1.add_argument("--label", default="")
+    r1.add_argument("--json", action="store_true", help="compare: print the comparison as JSON")
     r1.set_defaults(fn=_cmd_ring1)
 
     a = p.parse_args(argv)

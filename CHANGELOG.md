@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Ring 1: a fixed split of the internal queries into a tuning and a check half
+  (first byte of `sha256(query id)` even or odd); `ring1 compare` and the run
+  report show all queries, all sets pooled and each half with paired intervals,
+  and the p50 and p95 query time of both runs. `ring1 compare` prints Markdown
+  (`--json` for the numbers). Runs report p95 query time and keep a system's
+  per-document scores from its trace (`scores`) in `rankings.jsonl`.
+
 - Legal build: court decisions from the full Open Legal Data dump are now
   reservoir-sampled (at most `--max-cases` cited and `--max-cases` other
   decisions in memory, only the fields used). Before, every decision citing a

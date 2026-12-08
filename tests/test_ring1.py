@@ -329,6 +329,79 @@ def test_query_groups_are_reported(tmp_path):
     assert "grp by query group" in (out / "report.md").read_text()
 
 
+
+def test_query_half_is_fixed_and_splits_roughly_evenly():
+    import hashlib
+    ids = [f"q{i}" for i in range(2000)]
+    halves = [r1.query_half(q) for q in ids]
+    assert set(halves) == {"tuning", "check"}
+    assert 900 < halves.count("tuning") < 1100
+    for q in ids[:50]:            # the rule itself: first byte of sha256(query id) even is tuning
+        assert (r1.query_half(q) == "tuning") == (hashlib.sha256(q.encode()).digest()[0] % 2 == 0)
+
+
+class _Scored(Ring1BM25Adapter):
+    """Reports its own per-document numbers in the trace, as a system may."""
+    def run(self, request):
+        out = super().run(request)
+        out["trace"] = {"scores": [{"doc": d, "final_score": 1.0 / (i + 1)}
+                                   for i, d in enumerate(out["response"]["documents"])] + [{"no": "doc"}]}
+        return out
+
+
+def test_scores_and_latency_are_stored_and_reported(built, tmp_path):
+    out = r1.run(r1.Ring1Config(root=built, profile="internal", out=tmp_path / "r", ready_poll_s=0.01,
+                                sets=("squad",), label="overrides: distance 0.7"), _Scored(), log=lambda m: None)
+    rows = [json.loads(l) for l in (out / "rankings.jsonl").read_text().splitlines()]
+    hit = next(r for r in rows if r["ranking"])
+    assert [x["doc"] for x in hit["scores"]] == hit["ranking"]          # local ids, aligned with the ranking
+    assert hit["scores"][0]["final_score"] == 1.0 and "latency_ms" in hit
+    m = json.loads((out / "metrics.json").read_text())
+    assert {"p50", "p95"} <= set(m["latency_ms"]) and {"p50", "p95"} <= set(m["sets"]["squad"]["latency_ms"])
+    md = (out / "report.md").read_text()
+    assert "p95 ms" in md and "Query time over all queries" in md and "overrides: distance 0.7" in md
+
+
+def test_compare_shows_all_queries_both_halves_and_query_times(built, tmp_path, capsys):
+    out = tmp_path / "results"
+    a = r1.run(r1.Ring1Config(root=built, profile="internal", out=out, ready_poll_s=0.01), Ring1BM25Adapter(),
+               log=lambda m: None)
+
+    class Worse(Ring1BM25Adapter):            # the right document never first on the check half
+        def run(self, request):
+            res = super().run(request)
+            qid = request["run_job_id"].split("-", 2)[2]
+            if r1.query_half(qid) == "check":
+                res["response"]["documents"] = list(reversed(res["response"]["documents"]))
+            return res
+    b = r1.run(r1.Ring1Config(root=built, profile="internal", out=out, ready_poll_s=0.01, previous=a), Worse(),
+               log=lambda m: None)
+    cmp_ = r1.compare_runs(a, b, resamples=200)
+    assert set(cmp_["halves"]) == {"tuning", "check"}
+    for name in cmp_["sets"]:
+        tun = cmp_["halves"]["tuning"]["sets"][name]["ndcg_at_10"]      # None: no query of the set in that half
+        chk = cmp_["halves"]["check"]["sets"][name]["ndcg_at_10"]
+        assert tun is None or (tun["mean"] == 0 and tun["worse"] == 0)
+        n = sum(x["queries"] for x in (tun, chk) if x)
+        assert n == cmp_["sets"][name]["ndcg_at_10"]["queries"]
+    assert cmp_["halves"]["check"]["all"]["ndcg_at_10"]["mean"] < 0
+    assert cmp_["all"]["ndcg_at_10"]["queries"] == sum(v["ndcg_at_10"]["queries"] for v in cmp_["sets"].values())
+    assert {"p50", "p95"} <= set(cmp_["latency_ms"]["a"])
+    md = (b / "report.md").read_text()
+    assert "### Tuning half" in md and "### Check half" in md and "**all sets**" in md and "p50 / p95" in md
+    cli.main(["ring1", "compare", str(a), str(b)])
+    printed = capsys.readouterr().out
+    assert "### Check half" in printed and "Query time" in printed
+    cli.main(["ring1", "compare", str(a), str(b), "--json"])
+    assert json.loads(capsys.readouterr().out)["halves"]["check"]["all"]
+
+
+def test_public_comparison_has_no_halves(built, tmp_path):
+    a = r1.run(r1.Ring1Config(root=built, profile="public", out=tmp_path / "r", ready_poll_s=0.01, sets=("squad",)),
+               Ring1BM25Adapter(), log=lambda m: None)
+    cmp_ = r1.compare_runs(a, a, resamples=50)
+    assert "halves" not in cmp_ and "Tuning half" not in r1.compare_markdown(cmp_)
+
 # ---------------------------------------------------------------- Azure AI Search adapter
 
 from fullshift.ring1 import azure_search as az
