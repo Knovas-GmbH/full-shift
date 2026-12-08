@@ -11,12 +11,19 @@ public    One set at a time: wipe, check the system is empty, load only that
           gets a run marked unverified, which is not published.
 
 Per query the runner records the ranking (document ids, best first), the
-latency seen by the harness and, if the system reports it, the server's own
-timings. Results: rankings.jsonl, metrics.json, run.json, report.md.
+latency seen by the harness (the query's wall time) and, if the system reports
+them, the server's own timings and its per-document scores. Results:
+rankings.jsonl, metrics.json, run.json, report.md.
+
+Internal queries are split once into a tuning half and a check half by a fixed
+rule on the query id (`query_half`): values are chosen on the tuning half and
+confirmed on the check half, so that many tried values do not fit the queries
+they are judged on. Comparisons of internal runs show all queries and each half.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import platform
 import time
@@ -130,7 +137,9 @@ class Ring1Runner:
             (out / "compare.json").write_text(json.dumps(comparison, indent=2))
         (out / "report.md").write_text(report_markdown(run, result, comparison))
         self.adapter.close()
-        self.log(f"ring 1 {cfg.profile} done -> {out}")
+        lat = result.get("latency_ms") or {}
+        self.log(f"ring 1 {cfg.profile} done -> {out}"
+                 + (f" (query time p50 {lat['p50']:.0f} ms, p95 {lat['p95']:.0f} ms)" if lat else ""))
         return out
 
     # ------------------------------------------------------------------ steps
@@ -229,6 +238,16 @@ class Ring1Runner:
         trace = res.get("trace") or {}
         if isinstance(trace, dict) and trace.get("server_ms"):
             rec["server_ms"] = trace["server_ms"]
+        if isinstance(trace, dict) and isinstance(trace.get("scores"), list):
+            # The system's own numbers per returned document ({"doc": id, ...}), kept
+            # for later reading; ids mapped like the ranking, other sets' documents dropped.
+            scores = []
+            for item in trace["scores"]:
+                if isinstance(item, dict) and "doc" in item:
+                    lid = local_id(s.name, str(item["doc"]))
+                    if lid is not None:
+                        scores.append({**item, "doc": lid})
+            rec["scores"] = scores[: self.cfg.k]
         return rec
 
 
@@ -272,15 +291,37 @@ def score(records: list[dict[str, Any]], sets: dict[str, RingSet], resamples: in
             if rows:
                 macro[m].append(entry["metrics"][m]["mean"])
     out["macro_mean"] = {m: metrics.mean(v) for m, v in macro.items() if v}
+    out["latency_ms"] = _percentiles(sorted(r["latency_ms"] for r in records if "latency_ms" in r))
     return out
 
 
 def _percentiles(xs: list[float]) -> dict[str, float]:
+    """Nearest-rank percentiles of sorted values."""
     if not xs:
         return {}
     def p(q):
         return xs[min(len(xs) - 1, int(q * len(xs)))]
-    return {"p50": p(0.5), "p90": p(0.9), "p99": p(0.99), "max": xs[-1]}
+    return {"p50": p(0.5), "p90": p(0.9), "p95": p(0.95), "p99": p(0.99), "max": xs[-1]}
+
+
+HALVES = ("tuning", "check")
+
+
+def query_half(query_id: str) -> str:
+    """The fixed split of internal queries: the first byte of sha256(query id) even
+    is the tuning half, odd the check half. Never changes between runs or versions."""
+    return "tuning" if hashlib.sha256(str(query_id).encode("utf-8")).digest()[0] % 2 == 0 else "check"
+
+
+def latencies(run_dir: Path) -> dict[str, list[float]]:
+    """set -> the harness's query times (ms) of a stored run; "all" holds every set."""
+    out: dict[str, list[float]] = {"all": []}
+    for line in (run_dir / "rankings.jsonl").read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        if "latency_ms" in r:
+            out.setdefault(r["set"], []).append(float(r["latency_ms"]))
+            out["all"].append(float(r["latency_ms"]))
+    return out
 
 
 def per_query_values(run_dir: Path) -> dict[str, dict[str, dict[str, float]]]:
@@ -302,19 +343,51 @@ def per_query_values(run_dir: Path) -> dict[str, dict[str, dict[str, float]]]:
 
 def compare_runs(a: Path, b: Path, resamples: int = 2000, seed: int = 2027) -> dict[str, Any]:
     """b against a, paired by query, per set and metric. Sets whose data changed
-    between the runs (other fingerprint) are not compared."""
+    between the runs (other fingerprint) are not compared.
+
+    `all` pools the queries of every compared set (set and query id as the pair).
+    When both runs are internal, `halves` repeats the per-set and pooled numbers for
+    the tuning and the check half (`query_half`). `latency_ms` gives p50 and p95 of
+    the query time of each run."""
     ra = json.loads((a / "run.json").read_text(encoding="utf-8"))
     rb = json.loads((b / "run.json").read_text(encoding="utf-8"))
     va, vb = per_query_values(a), per_query_values(b)
     out: dict[str, Any] = {"a": ra["run_id"], "b": rb["run_id"], "sets": {}, "skipped": {}}
+    compared = []
     for name in sorted(set(va) & set(vb)):
         fa = ra["sets"].get(name, {}).get("fingerprint")
         fb = rb["sets"].get(name, {}).get("fingerprint")
         if fa != fb:
             out["skipped"][name] = "set data changed between the runs"
             continue
-        out["sets"][name] = {m: metrics.paired_difference(va[name][m], vb[name][m], resamples, seed)
-                             for m in metrics.METRICS if m in va[name] and m in vb[name]}
+        compared.append(name)
+
+    def diffs(keep: Callable[[str], bool]) -> dict[str, Any]:
+        per_set: dict[str, Any] = {}
+        pooled_a: dict[str, dict[str, float]] = {m: {} for m in metrics.METRICS}
+        pooled_b: dict[str, dict[str, float]] = {m: {} for m in metrics.METRICS}
+        for name in compared:
+            per_set[name] = {}
+            for m in metrics.METRICS:
+                if m not in va[name] or m not in vb[name]:
+                    continue
+                xa = {q: v for q, v in va[name][m].items() if keep(q)}
+                xb = {q: v for q, v in vb[name][m].items() if keep(q)}
+                per_set[name][m] = metrics.paired_difference(xa, xb, resamples, seed)
+                pooled_a[m].update({f"{name}/{q}": v for q, v in xa.items()})
+                pooled_b[m].update({f"{name}/{q}": v for q, v in xb.items()})
+        pooled = {m: metrics.paired_difference(pooled_a[m], pooled_b[m], resamples, seed)
+                  for m in metrics.METRICS if pooled_a[m] and pooled_b[m]}
+        return {"sets": per_set, "all": pooled}
+
+    everything = diffs(lambda q: True)
+    out["sets"], out["all"] = everything["sets"], everything["all"]
+    if ra.get("profile") == "internal" and rb.get("profile") == "internal":
+        out["halves"] = {h: diffs(lambda q, h=h: query_half(q) == h) for h in HALVES}
+    la, lb = latencies(a), latencies(b)
+    out["latency_ms"] = {"a": _percentiles(sorted(la["all"])), "b": _percentiles(sorted(lb["all"])),
+                         "sets": {n: {"a": _percentiles(sorted(la.get(n, []))), "b": _percentiles(sorted(lb.get(n, [])))}
+                                  for n in compared}}
     return out
 
 
@@ -351,12 +424,60 @@ def repeat_check(a: Path, b: Path, tolerance: float = 1e-9) -> dict[str, Any]:
 _NAMES = {"ndcg_at_10": "nDCG@10", "recall_at_50": "Recall@50", "mrr_at_10": "MRR@10"}
 
 
+def _diff_rows(label: str, ms: dict[str, Any]) -> list[str]:
+    out = []
+    for m in metrics.METRICS:
+        d = ms.get(m)
+        if d:
+            out.append(f"| {label} | {_NAMES[m]} | {d['queries']} | {d['mean']:+.3f} | [{d['low']:+.3f}, {d['high']:+.3f}] | "
+                       f"{d['better']} | {d['worse']} |")
+    return out
+
+
+def compare_markdown(comparison: dict[str, Any]) -> str:
+    """The paired comparison of two runs: per set and over all sets, then (internal
+    runs) the same for the tuning and the check half, then the query times."""
+    head = ["| Set | Metric | Queries | Difference | 95 % interval | Better | Worse |",
+            "| --- | --- | ---: | ---: | --- | ---: | ---: |"]
+    lines = [f"## Change against `{comparison['a']}`", "", f"`{comparison['b']}` minus `{comparison['a']}`, "
+             "paired by query.", ""]
+
+    def block(part: dict[str, Any]) -> list[str]:
+        rows = []
+        for name, ms in part.get("sets", {}).items():
+            rows += _diff_rows(name, ms)
+        if len(part.get("sets", {})) > 1:
+            rows += _diff_rows("**all sets**", part.get("all") or {})
+        return head + rows
+
+    lines += ["### All queries", ""] + block(comparison)
+    halves = comparison.get("halves") or {}
+    for h in HALVES:
+        if h in halves:
+            lines += ["", f"### {h.capitalize()} half (sha256 of the query id: first byte "
+                          f"{'even' if h == 'tuning' else 'odd'})", ""] + block(halves[h])
+    for name, why in comparison.get("skipped", {}).items():
+        lines.append(f"- {name} not compared: {why}.")
+    lat = comparison.get("latency_ms")
+    if lat:
+        def cell(x: dict[str, float]) -> str:
+            return f"{x['p50']:.0f} / {x['p95']:.0f}" if x else "n/a"
+        lines += ["", "### Query time (harness wall time, ms, p50 / p95)", "",
+                  f"| Set | `{comparison['a']}` | `{comparison['b']}` |", "| --- | ---: | ---: |"]
+        for name, v in lat.get("sets", {}).items():
+            lines.append(f"| {name} | {cell(v['a'])} | {cell(v['b'])} |")
+        lines.append(f"| **all** | {cell(lat['a'])} | {cell(lat['b'])} |")
+    return "\n".join(lines) + "\n"
+
+
 def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dict[str, Any] | None = None,
                     references: dict[str, Any] | None = None) -> str:
     sysname = run["system"].get("name", "system")
     lines = [f"# Full Shift ring 1, {run['profile']} profile: {sysname}", "",
              f"Run `{run['run_id']}`, benchmark {run['benchmark_version']}, job type `{run['job_type']}`, "
              f"{run['started']} to {run['finished']}.", ""]
+    if run.get("label"):
+        lines += [f"Label: {run['label']}.", ""]
     if run["profile"] == "internal":
         lines += ["Internal run: dev and train queries over one kept knowledge base. "
                   "For measuring progress only. **Not for publication.**", ""]
@@ -365,7 +486,7 @@ def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dic
     else:
         lines += ["Public profile, but **not publishable**: the empty check was not available or the "
                   "run was limited to some queries.", ""]
-    lines += ["| Set | Queries | nDCG@10 | Recall@50 | MRR@10 | p50 ms | p90 ms | Errors |",
+    lines += ["| Set | Queries | nDCG@10 | Recall@50 | MRR@10 | p50 ms | p95 ms | Errors |",
               "| --- | ---: | --- | --- | --- | ---: | ---: | ---: |"]
     for name, e in result["sets"].items():
         cells = []
@@ -374,11 +495,15 @@ def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dic
             cells.append(f"{v['mean']:.3f} [{v['low']:.3f}, {v['high']:.3f}]" if v else "n/a")
         lat = e.get("latency_ms", {})
         lines.append(f"| {name} | {e['queries']} | {' | '.join(cells)} | {lat.get('p50', 0):.0f} | "
-                     f"{lat.get('p90', 0):.0f} | {e['errors']} |")
+                     f"{lat.get('p95', lat.get('p90', 0)):.0f} | {e['errors']} |")
     if result.get("macro_mean"):
         mm = result["macro_mean"]
         lines.append(f"| **mean of sets** | | {mm.get('ndcg_at_10', 0):.3f} | {mm.get('recall_at_50', 0):.3f} | "
                      f"{mm.get('mrr_at_10', 0):.3f} | | | |")
+    lat = result.get("latency_ms") or {}
+    if lat:
+        lines += ["", f"Query time over all queries (harness wall time): p50 {lat['p50']:.0f} ms, "
+                      f"p95 {lat['p95']:.0f} ms."]
     lines += ["", "Brackets: 95 % percentile bootstrap interval over queries."]
     for name, e in result["sets"].items():
         if "no_answer_queries" in e:
@@ -400,15 +525,7 @@ def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dic
             for w in s.get("warnings", []):
                 lines.append(f"- {n}: {w}.")
     if comparison:
-        lines += ["", f"## Change against `{comparison['a']}`", "",
-                  "| Set | Metric | Difference | 95 % interval | Better | Worse |", "| --- | --- | ---: | --- | ---: | ---: |"]
-        for name, ms in comparison["sets"].items():
-            for m, d in ms.items():
-                if d:
-                    lines.append(f"| {name} | {_NAMES[m]} | {d['mean']:+.3f} | [{d['low']:+.3f}, {d['high']:+.3f}] | "
-                                 f"{d['better']} | {d['worse']} |")
-        for name, why in comparison.get("skipped", {}).items():
-            lines.append(f"- {name} not compared: {why}.")
+        lines += [""] + compare_markdown(comparison).rstrip("\n").split("\n")
     if references:
         rows = [(n, r) for n, rs in references.items() if n in result["sets"] for r in rs]
         if rows:
