@@ -53,8 +53,13 @@ def doc_key(doc_id: str) -> str:
 def index_definition(name: str) -> dict[str, Any]:
     fields = [
         {"name": "key", "type": "Edm.String", "key": True, "filterable": True},
-        {"name": "doc_id", "type": "Edm.String", "retrievable": True, "searchable": False},
-    ] + [{"name": f"content_{lang}", "type": "Edm.String", "searchable": True, "analyzer": an}
+        {"name": "doc_id", "type": "Edm.String", "retrievable": True, "searchable": False,
+         "filterable": False, "sortable": False, "facetable": False},
+    ] + [{"name": f"content_{lang}", "type": "Edm.String", "searchable": True, "analyzer": an,
+          # The REST API makes a string field filterable, sortable and facetable unless told
+          # otherwise; that stores the whole text as one term, which fails above 32,766 bytes
+          # (long contracts). Full-text search needs none of it.
+          "retrievable": False, "filterable": False, "sortable": False, "facetable": False}
          for lang, an in ANALYZERS.items()]
     return {
         "name": name,
@@ -196,7 +201,8 @@ class AzureSearchAdapter(Adapter):
         res = self._call("POST", f"/indexes/{self.index}/docs/index", {"value": rows}, ok=(200, 207))
         failed = [r for r in (res or {}).get("value", []) if not r.get("status")]
         if failed:
-            raise RuntimeError(f"Azure AI Search refused {len(failed)} of {len(rows)} documents")
+            why = sorted({str(r.get("errorMessage") or "")[:200] for r in failed})[:3]
+            raise RuntimeError(f"Azure AI Search refused {len(failed)} of {len(rows)} documents: {why}")
         self.uploaded.update(r["doc_id"] for r in rows)
 
     def delete(self, ids: list[str]) -> None:
