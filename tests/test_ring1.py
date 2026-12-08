@@ -327,3 +327,107 @@ def test_query_groups_are_reported(tmp_path):
     m = json.loads((out / "metrics.json").read_text())["sets"]["grp"]
     assert set(m["groups"]) == {"miete", "erbe"} and m["no_answer_queries"]["queries"] == 1
     assert "grp by query group" in (out / "report.md").read_text()
+
+
+# ---------------------------------------------------------------- Azure AI Search adapter
+
+from fullshift.ring1 import azure_search as az
+
+
+class FakeAzure:
+    """An in-memory Azure AI Search: indexes, $count, docs/index and docs/search (term overlap)."""
+
+    def __init__(self, throttle_first: int = 0):
+        self.indexes: dict[str, dict[str, dict]] = {}
+        self.definitions: dict[str, dict] = {}
+        self.searches: list[dict] = []
+        self.throttle = throttle_first
+
+    def __call__(self, method, path, body=None):
+        if self.throttle:
+            self.throttle -= 1
+            return 503, None
+        parts = path.strip("/").split("/")
+        name = parts[1]
+        if method == "PUT":
+            self.definitions[name] = body
+            self.indexes[name] = {}
+            return 201, body
+        if method == "DELETE":
+            return (204 if self.indexes.pop(name, None) is not None else 404), None
+        if name not in self.indexes:
+            return 404, None
+        docs = self.indexes[name]
+        if parts[-1] == "$count":
+            return 200, str(len(docs))
+        if parts[-1] == "index":
+            out = []
+            for r in body["value"]:
+                if r["@search.action"] == "delete":
+                    docs.pop(r["key"], None)
+                else:
+                    docs[r["key"]] = r
+                out.append({"key": r["key"], "status": True})
+            return 200, {"value": out}
+        if parts[-1] == "search":
+            self.searches.append(body)
+            terms = set(body["search"].lower().split())
+            def score(r):
+                text = " ".join(str(r.get(f, "")) for f in ("content_de", "content_en")).lower().split()
+                return sum(1 for t in text if t in terms)
+            hits = sorted((d for d in docs.values() if score(d) > 0), key=lambda d: (-score(d), d["doc_id"]))
+            return 200, {"value": [{"doc_id": d["doc_id"]} for d in hits[: body["top"]]]}
+        return 400, None
+
+
+def _azure(fake, mode="semantic"):
+    return az.AzureSearchAdapter("https://x.search.windows.net", "secret-key", index="t", mode=mode, http=fake)
+
+
+def test_azure_keys_are_valid_and_unique():
+    ids = ["squad--Doc 1/ä?", "squad--doc-1", "cuad--a.b"]
+    keys = [az.doc_key(i) for i in ids]
+    assert len(set(keys)) == 3
+    assert all(set(k) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=") for k in keys)
+
+
+def test_azure_index_and_query_shape():
+    d = az.index_definition("t")
+    fields = {f["name"]: f for f in d["fields"]}
+    assert fields["key"]["key"] and fields["content_de"]["analyzer"] == "de.microsoft"
+    assert d["semantic"]["configurations"][0]["name"] == "default"
+    assert az.search_body("q", 50, "semantic")["queryType"] == "semantic"
+    assert az.search_body("q", 50, "bm25")["queryType"] == "simple"
+    assert "filter" not in az.search_body("q", 50, "semantic")       # one index, no per-set help
+
+
+def test_azure_puts_each_document_in_its_language_field_and_retries_throttling(monkeypatch):
+    monkeypatch.setattr(az.time, "sleep", lambda s: None)
+    fake = FakeAzure(throttle_first=2)
+    a = _azure(fake)
+    a.set_languages({"germanquad": "de", "squad": "en"})
+    a.upsert([{"id": "germanquad--1", "title": "T", "text": "Haus"}, {"id": "squad--1", "title": "T", "text": "house"}])
+    rows = {r["doc_id"]: r for r in fake.indexes["t"].values()}
+    assert "content_de" in rows["germanquad--1"] and "content_en" in rows["squad--1"]
+    assert a.ready() is True
+    assert "secret-key" not in json.dumps(a.info())
+
+
+def test_azure_refuses_a_key_in_the_config_file(tmp_path):
+    p = tmp_path / "a.toml"
+    p.write_text('endpoint = "https://x.search.windows.net"\napi_key = "k"\n')
+    with pytest.raises(SystemExit):
+        az.AzureSearchAdapter.from_config(str(p))
+
+
+def test_azure_public_run_wipes_checks_and_ranks(built, tmp_path):
+    fake = FakeAzure()
+    out = r1.run(r1.Ring1Config(root=built, profile="public", out=tmp_path / "r", ready_poll_s=0.01),
+                 _azure(fake, "bm25"), log=lambda m: None)
+    run = json.loads((out / "run.json").read_text())
+    assert run["publishable"] is True and run["system"]["name"] == "Azure AI Search"
+    assert all(w["empty"]["ok"] for w in run["events"] if w["event"] == "wipe")
+    m = json.loads((out / "metrics.json").read_text())
+    assert all(e["errors"] == 0 for e in m["sets"].values())
+    assert m["sets"]["squad"]["metrics"]["recall_at_50"]["mean"] > 0
+    assert fake.searches and all(b["top"] == 50 for b in fake.searches)
