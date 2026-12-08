@@ -169,6 +169,7 @@ BUILTIN = {
     "oracle": "fullshift.harness.baselines:OracleAdapter",
     "bm25": "fullshift.harness.baselines:BM25Adapter",
     "ring1-bm25": "fullshift.ring1.bm25:Ring1BM25Adapter",
+    "ring1-azure-search": "fullshift.ring1.azure_search:AzureSearchAdapter",
 }
 
 

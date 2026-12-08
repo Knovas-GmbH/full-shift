@@ -86,6 +86,23 @@ Optional calls for the public profile: `wipe() -> {"ok": bool, ...}` and
 `verify_empty() -> {"ok": bool, ...}`. An adapter may report the server's own
 timings in `trace.server_ms`.
 
+**Azure AI Search** (`ring1-azure-search`, `fullshift/ring1/azure_search.py`) is the first other system. It is set
+up as a customer would set it up in an afternoon. One index holds every document, with a `de.microsoft` and an
+`en.microsoft` content field. It runs in two modes: `bm25` (full-text search) and `semantic` (Azure's semantic ranker
+re-ranks the top 50). `wipe()` deletes and re-creates the index; `verify_empty()` reads `$count`. The config file
+names the endpoint, the index, the mode and the environment variable that holds the admin key. The key itself never
+goes into a file:
+
+```toml
+endpoint    = "https://<service>.search.windows.net"
+index       = "fullshift-ring1"
+mode        = "semantic"                # or "bm25"
+api_key_env = "AZURE_SEARCH_API_KEY"
+```
+
+Run it on the public profile with `--adapter ring1-azure-search --adapter-config azure-search.toml`, then
+`fullshift ring1 compare` it against another system's public run.
+
 The floor is `ring1-bm25`: Okapi BM25 (k1 0.9, b 0.4) over whole documents,
 lower case, stop words and Snowball stemming for German and English (extra
 `ring1`).
