@@ -362,7 +362,13 @@ class FakeAzure:
             return 200, str(len(docs))
         if parts[-1] == "index":
             out = []
+            fields = {f["name"]: f for f in self.definitions[name]["fields"]}
             for r in body["value"]:
+                too_long = [f for f, v in r.items() if f in fields and isinstance(v, str)
+                            and len(v.encode()) > 32766 and fields[f].get("filterable", True)]
+                if too_long:                       # Azure: one term above 32,766 bytes
+                    out.append({"key": r["key"], "status": False, "errorMessage": "term too large"})
+                    continue
                 if r["@search.action"] == "delete":
                     docs.pop(r["key"], None)
                 else:
@@ -431,3 +437,11 @@ def test_azure_public_run_wipes_checks_and_ranks(built, tmp_path):
     assert all(e["errors"] == 0 for e in m["sets"].values())
     assert m["sets"]["squad"]["metrics"]["recall_at_50"]["mean"] > 0
     assert fake.searches and all(b["top"] == 50 for b in fake.searches)
+
+
+def test_azure_takes_long_documents():
+    fake = FakeAzure()
+    a = _azure(fake, "bm25")
+    a.set_languages({"cuad": "en"})
+    a.upsert([{"id": "cuad--long", "text": "clause " * 20000}])        # 140,000 characters
+    assert a.count() == 1
