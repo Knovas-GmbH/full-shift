@@ -1,0 +1,181 @@
+# Legal pack job catalogue: the single source of truth for what each job is.
+#
+# Every job copies something a person in a law firm does every week. The
+# builders read `real_job`, `persona` and `pass_rule` from here, so the text a
+# reader sees in docs and in every job card is the same.
+#
+# status: "built"   = job cards are generated from verified data by this repository
+#         "planned" = defined, with a data plan, not generated yet (see `plan`)
+
+[[job]]
+id = "L-01"
+title = "Find the provision or decision"
+track = "T1"
+job_type = "lookup"
+persona = "associate"
+real_job = "An associate checks a provision or a decision cited in a brief, or recalls a provision by its heading but not its number."
+pass_rule = "The right section or decision is among the first 3 results (first 5 for citizen questions in French)."
+status = "built"
+sources = ["openlegaldata", "bsard"]
+tier = "A"
+
+[[job]]
+id = "L-02"
+title = "Find our precedent clause"
+track = "T1"
+job_type = "lookup"
+persona = "associate"
+real_job = "A lawyer drafting a contract looks for precedent clauses of one type in the firm's contract archive."
+pass_rule = "At least 3 of the first 5 results are clauses of the requested type, as marked by the lawyers who labelled the contracts."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-03"
+title = "Register incoming court mail"
+track = "T2"
+job_type = "extract_fields"
+persona = "paralegal"
+real_job = "A paralegal registers scanned court letters: case number, court, parties, date and deadline."
+pass_rule = "Every field correct; the deadline weighs double."
+status = "planned"
+plan = "Render real German court decisions (Open Legal Data) as page images at three scan qualities; gold fields come from the decisions' official metadata (court, file number, date). Needs an image pipeline; tier C."
+sources = ["openlegaldata"]
+tier = "C"
+
+[[job]]
+id = "L-04"
+title = "Due-diligence checklist"
+track = "T2"
+job_type = "extract_fields"
+persona = "associate"
+real_job = "An associate fills the due-diligence checklist for one contract in a data room: parties, dates, renewal, governing law, change of control, liability cap and more."
+pass_rule = "At least 90% of the 25 checklist fields are correct, and none of the 4 critical fields (expiration date, governing law, change of control, liability cap) is wrong. A field the contract lacks must be left empty."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-05"
+title = "Mandate timeline"
+track = "T3"
+job_type = "list"
+persona = "partner"
+real_job = "A partner preparing a client meeting needs the timeline of a mandate from emails, briefs, time sheets and court letters."
+pass_rule = "Every key event found, in the right order, each with its source."
+status = "planned"
+plan = "No public dataset holds a law firm's mandate files. Route: anonymised partner data under contract; otherwise generated mandate files (tier D), reported separately."
+sources = []
+tier = "D"
+
+[[job]]
+id = "L-06"
+title = "Conflict check"
+track = "T3"
+job_type = "list"
+persona = "paralegal"
+real_job = "Before taking a new client, the firm checks every file for the name, including spelling variants."
+pass_rule = "Exactly the contracts that name the party are returned; one missed contract is a fail. For a name that appears nowhere, the answer must be an empty list."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-07"
+title = "Compare terms across contracts"
+track = "T3"
+job_type = "compare"
+persona = "associate"
+real_job = "A lawyer compares liability caps, termination rights, change of control and governing law across several contracts of one type."
+pass_rule = "Every contract present and every cell correct; a clause a contract lacks must be marked as absent."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-08"
+title = "Answer with a quote"
+track = "T4"
+job_type = "answer"
+persona = "associate"
+real_job = "An associate answers a partner's quick question about a named contract and backs the answer with the clause."
+pass_rule = "Every quote stands word for word in the contract (at least 3 words), and at least one quote covers the clause the labelling lawyers marked. An invented quote is a critical error."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-09"
+title = "Not in the file"
+track = "T4"
+job_type = "answer"
+persona = "associate"
+real_job = "The same quick question, about a clause the contract does not contain."
+pass_rule = "The answer says the contract has no such clause. Any answer that claims the clause exists is a critical error."
+status = "built"
+sources = ["cuad"]
+tier = "A"
+
+[[job]]
+id = "L-10"
+title = "Deadline list"
+track = "T5"
+job_type = "list"
+persona = "docketing"
+real_job = "The docketing clerk keeps the list of all court deadlines in the coming 30 days, by mandate."
+pass_rule = "Exact list, each deadline with its source."
+status = "planned"
+plan = "Needs court letters with deadlines tied to mandates. Route: partner data; otherwise generated court letters (tier D)."
+sources = []
+tier = "D"
+
+[[job]]
+id = "L-11"
+title = "Which decisions cite this provision"
+track = "T5"
+job_type = "list"
+persona = "associate"
+real_job = "A lawyer checks which decisions in the firm's collection rely on a provision before using it in a brief."
+pass_rule = "Exactly the decisions that cite the provision, as recorded in the official citation data; one missing or extra decision is a fail."
+status = "built"
+sources = ["openlegaldata"]
+tier = "A"
+
+[[job]]
+id = "L-12"
+title = "A contract changes"
+track = "T6"
+job_type = "freshness"
+persona = "associate"
+real_job = "A signed version replaces a draft, or a contract is removed from the archive; the next question must reflect that."
+pass_rule = "After the change, the answer gives the new wording and never the old; after a deletion, nothing from the deleted contract is shown or cited."
+status = "built"
+sources = ["cuad"]
+tier = "C"
+
+[[job]]
+id = "L-13"
+title = "Facts summary for a memo"
+track = "T7"
+job_type = "answer"
+persona = "trainee"
+real_job = "A trainee drafts the facts section of a memo about a decided case, with sources."
+pass_rule = "A lawyer rates the draft usable with minor edits; every statement is backed by a quote."
+status = "planned"
+plan = "Use German decisions whose facts section (Tatbestand) is separated in the public data; the court's own facts section is the reference, scored by lawyers with a fixed rubric."
+sources = ["openlegaldata"]
+tier = "B"
+
+[[job]]
+id = "L-14"
+title = "Monday morning load"
+track = "T8"
+job_type = "lookup"
+persona = "associate"
+real_job = "Everyone in the firm searches at once on Monday morning."
+pass_rule = "25 users, 10 queries each within 15 minutes: 95% of answers in under 3 seconds; cost per month for the firm reported."
+status = "planned"
+plan = "Reuses L-01, L-02 and L-08 questions as the query mix; defined with the evaluation harness."
+sources = []
+tier = "A"
