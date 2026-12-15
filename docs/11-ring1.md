@@ -51,7 +51,7 @@ apart (how many returned nothing).
 
 | | internal | public |
 | --- | --- | --- |
-| Purpose | measure our own progress | numbers we publish |
+| Purpose | track a system across versions | numbers for publication |
 | Queries | train or dev slices | official test or validation queries |
 | Knowledge base | one kept base holding every internal set | emptied before each set; only that set is loaded |
 | Order per set | load once, run all sets | wipe → check empty → load → wait until ready → run |
