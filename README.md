@@ -107,6 +107,8 @@ fullshift/
     cuad.py             L-02, L-04, L-06, L-07, L-08, L-09, L-12
     openlegaldata.py    L-01 (German), L-11
     bsard.py            L-01 (French, non-commercial)
+  ring1/                Ring 1: public retrieval sets, nDCG@10 / Recall@50 / MRR@10, BM25 floor, Azure AI Search adapter
+  brainset/             Brain set: list and count questions, scoring, Azure AI Search + model baseline
 tests/                  unit tests on synthetic format fixtures
 .github/workflows/      tests; data-check builds the pack from the real datasets on GitHub
 ```
