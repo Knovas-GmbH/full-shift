@@ -53,8 +53,8 @@ recall and precision show how close a system came.
 ## 12.3 Baseline: Azure AI Search with a language model
 
 Search plus a model at question time is how most company knowledge systems
-answer such a question. `fullshift/brainset/azure.py` sets it up as a
-customer would in an afternoon: one Azure AI Search index of every corpus
+answer such a question. `fullshift/brainset/azure.py` sets it up the way
+Azure documents it for a customer: one Azure AI Search index of every corpus
 contract in passages of about 2,000 characters, semantic ranker on, extractive
 captions. Per question the model may search 5 times (top 30 passages), then
 answers with contract ids. `ask` takes any tools, so another system can be

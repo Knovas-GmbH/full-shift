@@ -143,6 +143,6 @@ score triggers an overfitting review. Details: [07-governance.md](07-governance.
 | Questions copy the gold wording | Overrates keyword and embedding search | Questions phrased the way practitioners ask; every job tagged with its word overlap, results reported per band |
 | Public datasets are in model training data | The model answers from memory | Reference run without retrieval; fresh private jobs in the sealed test |
 | Tuning to the benchmark | Scores do not transfer | Dev, validation and sealed splits; overfitting alarm |
-| Weak baselines | Results nobody believes | Best documented setup, equal budget, right of reply |
+| Weak baselines | Results that do not convince | Best documented setup, equal budget, right of reply |
 | Old data (laws as of a date) | Dated answers | Every dataset states its as-of date |
-| Mostly English labelled data | Weak proof for German-speaking clients | German statutes and decisions with authority gold; results per language |
+| Mostly English labelled data | Less evidence for German-speaking clients | German statutes and decisions with authority gold; results per language |
