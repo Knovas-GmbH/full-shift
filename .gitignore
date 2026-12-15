@@ -16,3 +16,7 @@ __pycache__/
 .venv/
 build/
 dist/
+
+# Adapter configs (they name endpoints; keys stay in environment variables)
+*.local.toml
+azure-search.toml

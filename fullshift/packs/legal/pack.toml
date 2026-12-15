@@ -1,0 +1,49 @@
+# The legal pack: a fictional 25-lawyer commercial law firm.
+#
+# The firm is a wrapper: its files are real documents from verified public
+# datasets, filed the way a firm would file them. Gold answers always come from
+# the datasets' expert or authority labels, never from the wrapper.
+
+[pack]
+id = "legal"
+name = "Legal: a 25-lawyer commercial law firm"
+version = "0.1"
+
+[firm]
+description = """
+A commercial law firm with 25 lawyers working in German, English and French.
+It keeps a contract archive from transactions and disputes, a library of
+statutes, a collection of court decisions it relies on, and research notes on
+foreign law for clients abroad.
+"""
+lawyers = 25
+languages = ["de", "en", "fr"]
+
+# Where each source's documents sit in the firm's folders.
+[folders]
+cuad = "/Vertragsarchiv"                     # real commercial contracts (English)
+openlegaldata_laws = "/Bibliothek/Gesetze"   # German statutes
+openlegaldata_cases = "/Bibliothek/Rechtsprechung"  # German court decisions
+bsard = "/Auslandsrecht/Belgien"             # Belgian statutes (French), non-commercial licence
+
+# Who asks the questions. Personas shape the wording of questions only;
+# access rights are out of scope for this benchmark.
+[[personas]]
+id = "partner"
+description = "Partner preparing a client meeting or signing off advice"
+
+[[personas]]
+id = "associate"
+description = "Associate doing research, drafting and due diligence"
+
+[[personas]]
+id = "paralegal"
+description = "Paralegal registering mail, keeping deadlines and files"
+
+[[personas]]
+id = "trainee"
+description = "Trainee lawyer drafting first versions for review"
+
+[[personas]]
+id = "docketing"
+description = "Docketing clerk keeping the firm's deadline list"

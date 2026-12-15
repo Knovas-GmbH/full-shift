@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Knovas-GmbH/full-shift/blob/main/docs/response.schema.json",
+  "title": "Full Shift: a system's response to one job",
+  "description": "What an adapter returns for one job. The pass rules in 06-pass-rules.md read only this object. Every document reference is a corpus document id; adapters map the paths, titles or URLs a system reports to ids (10-harness.md).",
+  "type": "object",
+  "required": ["job_type", "response"],
+  "properties": {
+    "job_type": {"enum": ["lookup", "extract_fields", "compare", "answer", "list", "freshness"]},
+    "response": {"type": "object"},
+    "usage": {"$ref": "#/$defs/usage"},
+    "trace": {
+      "type": "object",
+      "description": "Optional, free form: what the system did (queries issued, tools called, raw output). Kept for diagnosis, never scored."
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"job_type": {"const": "lookup"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/lookup"}}}},
+    {"if": {"properties": {"job_type": {"const": "extract_fields"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/extract_fields"}}}},
+    {"if": {"properties": {"job_type": {"const": "compare"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/compare"}}}},
+    {"if": {"properties": {"job_type": {"const": "answer"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/answer"}}}},
+    {"if": {"properties": {"job_type": {"const": "list"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/list"}}}},
+    {"if": {"properties": {"job_type": {"const": "freshness"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/freshness"}}}}
+  ],
+  "$defs": {
+    "passage": {
+      "type": "object",
+      "description": "A piece of a document the system returned or used.",
+      "required": ["doc_id", "text"],
+      "properties": {
+        "doc_id": {"type": "string"},
+        "text": {"type": "string", "description": "The passage text as the system returned it."},
+        "start": {"type": "integer", "minimum": 0, "description": "Character offset in the corpus text, if the system knows it. Used only when the text stands there (06 6.1)."},
+        "end": {"type": "integer", "minimum": 0},
+        "score": {"type": "number"},
+        "source_ref": {"type": "string", "description": "The path, title or URL the system reported, before mapping to doc_id."}
+      },
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "description": "One value for a field, with the passage it came from.",
+      "required": ["text"],
+      "properties": {
+        "text": {"type": "string", "description": "Verbatim text from the document."},
+        "passage": {"$ref": "#/$defs/passage"}
+      },
+      "additionalProperties": false
+    },
+    "field_values": {
+      "type": "object",
+      "description": "Every field of the job as a key. An empty list says the document lacks the item; a missing key counts as a wrong field.",
+      "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/item"}}
+    },
+    "citation": {
+      "type": "object",
+      "required": ["doc_id", "quote"],
+      "properties": {
+        "doc_id": {"type": "string"},
+        "quote": {"type": "string", "description": "Verbatim words from the document."},
+        "passage": {"$ref": "#/$defs/passage", "description": "The passage the system saw, if it has one. The quote must stand in it too."}
+      },
+      "additionalProperties": false
+    },
+    "lookup": {
+      "type": "object",
+      "required": ["passages"],
+      "properties": {
+        "passages": {"type": "array", "items": {"$ref": "#/$defs/passage"},
+                      "description": "Best first. Only the first input.k are read."}
+      },
+      "additionalProperties": false
+    },
+    "extract_fields": {
+      "type": "object",
+      "required": ["fields"],
+      "properties": {"fields": {"$ref": "#/$defs/field_values"}},
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "required": ["cells"],
+      "properties": {
+        "cells": {"type": "object", "description": "Document id to field values.",
+                   "additionalProperties": {"$ref": "#/$defs/field_values"}}
+      },
+      "additionalProperties": false
+    },
+    "answer": {
+      "type": "object",
+      "required": ["status", "text", "citations"],
+      "properties": {
+        "status": {"enum": ["answered", "not_found"],
+                    "description": "not_found: the system states that the files do not contain the answer."},
+        "text": {"type": "string", "description": "The answer as the user would read it."},
+        "citations": {"type": "array", "items": {"$ref": "#/$defs/citation"}},
+        "passages": {"type": "array", "items": {"$ref": "#/$defs/passage"},
+                      "description": "Optional: passages retrieved or shown to the user. Freshness jobs check them."}
+      },
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "required": ["documents"],
+      "properties": {
+        "documents": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "citations": {"type": "array", "items": {"$ref": "#/$defs/citation"},
+                       "description": "Optional evidence per document; reported, not scored in v0.2."}
+      },
+      "additionalProperties": false
+    },
+    "freshness": {"$ref": "#/$defs/answer"},
+    "usage": {
+      "type": "object",
+      "description": "What the job cost, where the system reports it.",
+      "properties": {
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
+        "calls": {"type": "integer", "minimum": 0},
+        "cost_usd": {"type": "number", "minimum": 0}
+      },
+      "additionalProperties": true
+    }
+  }
+}

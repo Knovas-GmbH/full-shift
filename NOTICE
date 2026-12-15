@@ -1,0 +1,15 @@
+Full Shift
+Copyright 2026 Knovas GmbH
+
+This product includes software and documentation developed by Knovas GmbH
+(https://knovas.ch).
+
+Full Shift is a benchmark by Knovas GmbH. Redistributions and derivative works
+must keep this notice, as section 4(d) of the Apache License 2.0 requires.
+
+Data: this repository contains no third-party data. The datasets that the
+builders download (CUAD, Open Legal Data, BSARD) keep their own licences, and
+jobs built from them carry those licences. See docs/04-datasets.md.
+
+Names: "Full Shift" and "Knovas" are names of Knovas GmbH. The Apache License
+2.0 grants no permission to use them (section 6). See TRADEMARKS.md.
