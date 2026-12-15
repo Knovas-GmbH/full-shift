@@ -56,7 +56,7 @@ it answers every L-09 question, so its critical-error rate is 39%.
 ## 9.3 Not yet verified on real data
 
 **Open Legal Data (L-01 German, L-11).** The dataset is gated on Hugging Face,
-and the repository has no `HF_TOKEN` secret yet, so the data check skipped it.
+so the data check runs it once an `HF_TOKEN` secret is configured.
 The builder is tested on synthetic fixtures in the formats described by Open
 Legal Data (`markdown_content`, `court.name`, slug-keyed citation graph), but
 the exact field names for the law book, the section number and the citation
@@ -102,8 +102,7 @@ about 40% of each job type.
 6. **Licences.** BSARD is non-commercial: internal use only unless the authors
    agree. Jobs derived from Open Legal Data are share-alike (ODbL). This
    repository's code and documentation are under the Apache License 2.0; the
-   names are covered by [TRADEMARKS.md](../TRADEMARKS.md). Registering "Full
-   Shift" as a trademark needs a clearance search first.
+   names are covered by [TRADEMARKS.md](../TRADEMARKS.md).
 7. **Evaluation harness.** Built in 0.3.0 ([10-harness.md](10-harness.md)):
    runner, scorer, reports, comparisons, oracle, null, BM25 and gaming adapters,
    component mode. Unit tests cover every pass rule and error name; the
