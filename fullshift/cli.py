@@ -25,6 +25,12 @@
   fullshift ring1 report results/ring1/<run> [--references refs.json]
   fullshift ring1 compare results/ring1/<a> results/ring1/<b>
   fullshift ring1 repeat-check results/ring1/<a> results/ring1/<b>
+
+  fullshift brainset questions --built data/built/legal --out results/brainset     questions.jsonl (open splits)
+  fullshift brainset azure-load --built data/built/legal --azure-config azure.toml
+  fullshift brainset azure-run --azure-config azure.toml --model anthropic:<model> --out results/brainset
+  fullshift brainset score --out results/brainset --answers answers.jsonl --name "System X"
+  fullshift brainset compare --out results/brainset       compare.md of every scored system
 """
 
 from __future__ import annotations
@@ -253,6 +259,74 @@ def _cmd_ring1(a: argparse.Namespace) -> None:
             sys.exit(1)
 
 
+def _cmd_brainset(a: argparse.Namespace) -> None:
+    from .brainset import questions as bq
+    from .brainset import score as bs
+    out = Path(a.out)
+    qpath = out / "questions.jsonl"
+    if a.action == "questions":
+        labels = bq.labelled_contracts(a.built, tuple(a.splits.split(",")))
+        qs = bq.list_questions(labels)
+        bq.write_questions(qs, set(labels), qpath)
+        print(f"{len(qs)} questions over {len(labels)} labelled contracts -> {qpath}")
+        return
+    if a.action == "azure-load":
+        from .brainset.azure import PassageIndex
+        from .corpus import read_corpus
+        idx = _brainset_index(a)
+        docs = [{"id": d.id, "title": d.title, "text": d.text} for d in read_corpus(Path(a.built) / "corpus.jsonl")]
+        idx.reset()
+        print(f"{len(docs)} contracts, {idx.upsert(docs)} passages in index {idx.index}")
+        return
+    if a.action == "azure-run":
+        from .brainset.azure import AZURE_SYSTEM, answer_all
+        from .harness import llm
+        scope, qs = bq.read_questions(qpath)
+        if a.limit:
+            qs = qs[:a.limit]
+        answers = answer_all(qs, llm.from_spec(a.model), AZURE_SYSTEM, _brainset_index(a).tools(),
+                             workers=a.workers, max_input_tokens=a.max_input_tokens)
+        apath = out / "answers-azure.jsonl"
+        apath.write_text("".join(json.dumps(x) + "\n" for x in answers))
+        a.answers, a.name = str(apath), a.name or "Azure AI Search + model"
+    if a.action in ("azure-run", "score"):
+        scope, qs = bq.read_questions(qpath)
+        name = a.name or Path(a.answers).stem
+        res = bs.score(qs, bs.read_answers(a.answers), scope, name)
+        (out / "scored").mkdir(parents=True, exist_ok=True)
+        (out / "scored" / f"{_slug(name)}.json").write_text(json.dumps(res, indent=1))
+        print(json.dumps({"system": name, **res["summary"]}))
+        return
+    if a.action == "compare":
+        runs = {}
+        for f in sorted((out / "scored").glob("*.json")):
+            r = json.loads(f.read_text())
+            runs[r["system"]] = r
+        if len(runs) < 2:
+            raise SystemExit("compare needs at least two scored systems in <out>/scored")
+        cmp = bs.compare(runs)
+        (out / "compare.json").write_text(json.dumps(cmp, indent=1))
+        (out / "compare.md").write_text(bs.markdown(cmp))
+        print(bs.markdown(cmp))
+
+
+def _slug(name: str) -> str:
+    import re
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "system"
+
+
+def _brainset_index(a: argparse.Namespace):
+    import os
+    import tomllib
+    from .brainset.azure import INDEX, PassageIndex
+    with open(a.azure_config, "rb") as f:
+        c = tomllib.load(f)
+    if "api_key" in c:
+        raise SystemExit("put the admin key in an environment variable (api_key_env), not in the config file")
+    return PassageIndex(endpoint=c["endpoint"], api_key=os.environ.get(c.get("api_key_env", "AZURE_SEARCH_API_KEY"), ""),
+                        index=c.get("brainset_index", INDEX), api_version=c.get("api_version", "2026-04-01"))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="fullshift", description="Full Shift benchmark tools")
     p.add_argument("--version", action="version", version=__version__)
@@ -378,6 +452,20 @@ def main(argv: list[str] | None = None) -> None:
     r1.add_argument("--references", default=None, help="report: JSON of checked published numbers")
     r1.add_argument("--label", default="")
     r1.set_defaults(fn=_cmd_ring1)
+
+    bset = sub.add_parser("brainset", help="Brain set: list and count questions over contracts (docs/12-brainset.md)")
+    bset.add_argument("action", choices=["questions", "azure-load", "azure-run", "score", "compare"])
+    bset.add_argument("--built", default="data/built/legal")
+    bset.add_argument("--out", default="results/brainset")
+    bset.add_argument("--splits", default="dev,validation", help="open splits only; sealed is refused")
+    bset.add_argument("--azure-config", default=None, help="TOML: endpoint, api_key_env, optional brainset_index")
+    bset.add_argument("--model", default=None, help="azure-run: anthropic:<model> or openai:<model>@<base_url>")
+    bset.add_argument("--answers", default=None, help="score: answers.jsonl of a system")
+    bset.add_argument("--name", default=None, help="score: the system's name in the table")
+    bset.add_argument("--workers", type=int, default=4)
+    bset.add_argument("--limit", type=int, default=None, help="azure-run: first N questions (they are in random order)")
+    bset.add_argument("--max-input-tokens", type=int, default=None, help="azure-run: stop asking past this estimate")
+    bset.set_defaults(fn=_cmd_brainset)
 
     a = p.parse_args(argv)
     if getattr(a, "cmd", None) == "ring1" and a.out is None:

@@ -78,6 +78,7 @@ machine.
 | [09 Status](docs/09-status.md) | What is built, what is verified on real data, open points |
 | [10 Harness](docs/10-harness.md) | Adapter protocol, modes, run protocol, records, statistics, acceptance tests ([response schema](docs/response.schema.json)) |
 | [11 Ring 1](docs/11-ring1.md) | Retrieval components: public sets, nDCG@10 / Recall@50 / MRR@10, internal and public profiles, wipe and empty check |
+| [12 Brain set](docs/12-brainset.md) | List and count questions over contracts ("every contract with clause X under law Y"), exact and threshold scoring, Azure AI Search + model baseline |
 
 ## Repository layout
 
