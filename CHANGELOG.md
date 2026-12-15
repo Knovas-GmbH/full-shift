@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Ring 1 (docs/11-ring1.md): public retrieval sets (GermanQuAD, LegalQuAD,
+  SQuAD, CUAD contract finding) scored with nDCG@10, Recall@50 and MRR@10;
+  internal and public profiles; a BM25 floor and an Azure AI Search adapter.
+- Brain set (docs/12-brainset.md): list and count questions over the CUAD
+  contracts, exact and threshold scoring, and an Azure AI Search + language
+  model baseline.
 - Legal build: court decisions from the full Open Legal Data dump are now
   reservoir-sampled (at most `--max-cases` cited and `--max-cases` other
   decisions in memory, only the fields used). Before, every decision citing a
