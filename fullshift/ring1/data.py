@@ -17,7 +17,7 @@ class RingSet:
     name: str
     profile: str
     language: str
-    corpus: dict[str, dict[str, str]]            # doc id -> {"text", "title"?}
+    corpus: dict[str, dict[str, str]]            # doc id -> {"text", "title"?, "path"?}
     queries: dict[str, str]                      # query id -> text
     qrels: dict[str, dict[str, int]]             # query id -> doc id -> grade (> 0 relevant)
     meta: dict[str, Any] = field(default_factory=dict)
@@ -35,13 +35,27 @@ class RingSet:
     def documents(self) -> list[dict[str, str]]:
         """The corpus as Full Shift documents. Ids carry the set name, so sets can share a system.
         Titles are neutral (the id): a title is searchable text in many systems and must not
-        leak words that the body does not hold."""
+        leak words that the body does not hold. Only a set about names (`own_titles` in its
+        meta) passes the documents' own titles and paths."""
         out = []
         for doc_id, d in self.corpus.items():
             gid = global_id(self.name, doc_id)
-            out.append({"id": gid, "title": gid, "path": f"/ring1/{self.name}/{doc_id}.txt",
-                        "text": d["text"]})
+            title, path = gid, f"/ring1/{self.name}/{doc_id}.txt"
+            if self.own_titles:
+                title, path = d.get("title", ""), d.get("path", "")
+                if not title or not path:
+                    raise SystemExit(f"{gid}: a set with own titles needs a title and a path for every document")
+            out.append({"id": gid, "title": title, "path": path, "text": d["text"]})
         return out
+
+    @property
+    def own_titles(self) -> bool:
+        return self.meta.get("own_titles") is True
+
+    @property
+    def in_mean(self) -> bool:
+        """Whether the set counts in the mean of sets (`in_mean: false` in its meta leaves it out)."""
+        return self.meta.get("in_mean") is not False
 
     def fingerprint(self) -> str:
         h = hashlib.sha256()
@@ -51,6 +65,8 @@ class RingSet:
                 h.update(f"r\t{q}\t{d}\t{g}\n".encode())
         for d in sorted(self.corpus):
             h.update(f"d\t{d}\t{hashlib.sha256(self.corpus[d]['text'].encode()).hexdigest()}\n".encode())
+            if self.own_titles:
+                h.update(f"n\t{d}\t{self.corpus[d].get('title', '')}\t{self.corpus[d].get('path', '')}\n".encode())
         return h.hexdigest()[:16]
 
 
@@ -89,7 +105,7 @@ def read_set(d: Path) -> RingSet:
     corpus = {}
     for rec in _jsonl(d / "corpus.jsonl"):
         doc_id = str(rec.pop("_id"))
-        corpus[doc_id] = {k: str(v) for k, v in rec.items() if k in ("text", "title")}
+        corpus[doc_id] = {k: str(v) for k, v in rec.items() if k in ("text", "title", "path")}
     queries = {str(r["_id"]): str(r["text"]) for r in _jsonl(d / "queries.jsonl")}
     qrels = read_qrels(d / "qrels.tsv")
     return RingSet(meta["name"], meta["profile"], meta.get("language", ""), corpus, queries, qrels, meta)

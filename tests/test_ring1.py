@@ -328,6 +328,100 @@ def test_query_groups_are_reported(tmp_path):
     assert set(m["groups"]) == {"miete", "erbe"} and m["no_answer_queries"]["queries"] == 1
     assert "grp by query group" in (out / "report.md").read_text()
 
+# ------------------------------------------------------------------ sets that bring their own titles
+
+def _own(meta=None):
+    corpus = {"1": {"text": "Mietvertrag Kündigung", "title": "Vertrag_12.pdf", "path": "/Mandanten/A/Vertrag_12.pdf"},
+              "2": {"text": "Erbschaft Testament", "title": "Vertrag_14.pdf", "path": "/Mandanten/A/Vertrag_14.pdf"}}
+    return RingSet("own", "internal", "de", corpus, {"a": "Kündigung"}, {"a": {"1": 1}},
+                   {"own_titles": True, "in_mean": False} if meta is None else meta)
+
+
+def test_only_a_set_that_says_so_passes_its_own_titles_and_paths(tmp_path):
+    own = read_set(write_set(_own(), tmp_path))
+    assert own.documents()[0] == {"id": "own--1", "title": "Vertrag_12.pdf", "path": "/Mandanten/A/Vertrag_12.pdf",
+                                  "text": "Mietvertrag Kündigung"}
+    # Another set keeps its neutral titles, whatever its corpus file holds: byte for byte as before.
+    plain = read_set(write_set(_own({}), tmp_path / "plain"))
+    assert json.dumps(plain.documents()) == json.dumps(
+        [{"id": f"own--{i}", "title": f"own--{i}", "path": f"/ring1/own/{i}.txt", "text": _own().corpus[i]["text"]}
+         for i in ("1", "2")])
+
+
+def test_a_set_with_own_titles_needs_a_title_and_a_path_for_every_document():
+    s = _own()
+    del s.corpus["2"]["path"]
+    with pytest.raises(SystemExit, match="own--2"):
+        s.documents()
+
+
+def test_own_titles_and_paths_are_part_of_the_fingerprint():
+    s, renamed = _own(), _own()
+    renamed.corpus["2"]["title"] = "Vertrag_16.pdf"
+    assert s.fingerprint() != renamed.fingerprint()
+    plain, plain_renamed = _own({}), _own({})
+    plain_renamed.corpus["2"]["title"] = "Vertrag_16.pdf"
+    assert plain.fingerprint() == plain_renamed.fingerprint() == "b7d22dc84e29a875"
+
+
+def test_a_flagged_set_is_reported_and_left_out_of_the_mean(tmp_path):
+    other = RingSet("other", "internal", "de", {"1": {"text": "Mietvertrag Kündigung"}, "2": {"text": "Erbschaft"}},
+                    {"a": "Kündigung", "b": "Volcano"}, {"a": {"1": 1}, "b": {"2": 1}})
+    for name, s in (("own", _own()), ("other", other)):
+        write_set(s, tmp_path / "b")
+
+    def run(sets, out):
+        d = r1.run(r1.Ring1Config(root=tmp_path / "b", profile="internal", out=tmp_path / out, sets=sets,
+                                  ready_poll_s=0.01), Ring1BM25Adapter(), log=lambda m: None)
+        return json.loads((d / "metrics.json").read_text()), (d / "report.md").read_text()
+
+    both, report = run((), "both")
+    alone, alone_report = run(("other",), "alone")
+    assert both["sets"]["own"]["metrics"]["ndcg_at_10"]["mean"] == 1.0
+    assert both["sets"]["own"]["in_mean"] is False and "in_mean" not in both["sets"]["other"]
+    assert both["macro_mean"] == alone["macro_mean"] and both["macro_mean"]["ndcg_at_10"] < 1.0
+    assert "own: not part of the mean of sets." in report
+    assert "not part of the mean of sets" not in alone_report
+    only, _ = run(("own",), "only")
+    assert only["macro_mean"] == {}
+
+
+# ------------------------------------------------------------------ the server's own timings
+
+class TimedAdapter(Ring1BM25Adapter):
+    """Reports 1, 2, 3 ... ms for a step; every second query leaves the step's time out."""
+    calls = 0
+
+    def run(self, request):
+        type(self).calls += 1
+        out = super().run(request)
+        ms = {"search": 10.0 * type(self).calls}
+        if type(self).calls % 2:
+            ms["step"] = float(type(self).calls)
+        return {**out, "trace": {"server_ms": ms}}
+
+
+def test_server_timings_are_summed_up_over_the_run(tmp_path):
+    TimedAdapter.calls = 0
+    queries = {f"q{i:02d}": "Kündigung" for i in range(20)}
+    write_set(RingSet("t", "internal", "de", {"1": {"text": "Kündigung"}}, queries, {q: {"1": 1} for q in queries}),
+              tmp_path / "b")
+    lines = []
+    out = r1.run(r1.Ring1Config(root=tmp_path / "b", profile="internal", out=tmp_path / "r", concurrency=1,
+                                ready_poll_s=0.01), TimedAdapter(), log=lines.append)
+    timings = json.loads((out / "metrics.json").read_text())["server_ms"]
+    assert timings["search"] == {"queries": 20, "p50": 110.0, "p95": 200.0, "max": 200.0}
+    assert timings["step"] == {"queries": 10, "p50": 11.0, "p95": 19.0, "max": 19.0}
+    assert "| step | 10 | 11.0 | 19.0 | 19.0 |" in (out / "report.md").read_text()
+    assert any("step" in line and "p95 19.0" in line for line in lines)
+
+
+def test_without_server_timings_nothing_is_added(built, tmp_path):
+    out = r1.run(r1.Ring1Config(root=built, profile="internal", out=tmp_path / "r", ready_poll_s=0.01),
+                 Ring1BM25Adapter(), log=lambda m: None)
+    assert "server_ms" not in json.loads((out / "metrics.json").read_text())
+    assert "Server timings" not in (out / "report.md").read_text()
+
 
 # ---------------------------------------------------------------- Azure AI Search adapter
 

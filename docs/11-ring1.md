@@ -29,7 +29,10 @@ a production system.
 
 Teams can add their own set in BEIR form (`corpus.jsonl`, `queries.jsonl`,
 `qrels/test.tsv`) with `fullshift.ring1.sets.build_local`. Such a set is
-internal only.
+internal only. Two fields of its `meta.json` change how it is treated:
+`"own_titles": true` passes each document's own `title` and `path` from
+`corpus.jsonl` to the system (for a set about document names), and
+`"in_mean": false` reports the set but leaves it out of the mean of sets.
 
 ## 11.2 Metrics
 
@@ -79,12 +82,13 @@ and reads `{"job_type": "rank", "response": {"documents": ["squad--<id>", ...]}}
 best first. A system that only offers `lookup` is run with `lookup` and its
 passages are mapped to documents. Document ids carry the set name
 (`<set>--<id>`), titles are the id, so no title adds words the text does not
-hold. Rankings that name documents of another set (internal profile) are
+hold (except in a set with `own_titles`, section 11.1). Rankings that name documents of another set (internal profile) are
 dropped before scoring.
 
 Optional calls for the public profile: `wipe() -> {"ok": bool, ...}` and
 `verify_empty() -> {"ok": bool, ...}`. An adapter may report the server's own
-timings in `trace.server_ms`.
+timings in `trace.server_ms` (name to milliseconds); the report and
+`metrics.json` give the median, the 95th percentile and the maximum of each.
 
 **Azure AI Search** (`ring1-azure-search`, `fullshift/ring1/azure_search.py`) is the first other system. It is set
 up as a customer would set it up in an afternoon. One index holds every document, with a `de.microsoft` and an
