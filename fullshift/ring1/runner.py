@@ -111,6 +111,8 @@ class Ring1Runner:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         result = score(records, {s.name: s for s in sets}, cfg.resamples, cfg.seed)
         (out / "metrics.json").write_text(json.dumps(result, indent=2))
+        for name, t in result.get("server_ms", {}).items():
+            self.log(f"server timing {name}: p50 {t['p50']:.1f} ms, p95 {t['p95']:.1f} ms over {t['queries']} queries")
         run = {"run_id": run_id, "ring": 1, "profile": cfg.profile, "label": cfg.label,
                "benchmark_version": __version__, "started": started, "finished": _now(),
                "system": self.info, "job_type": "rank" if self.use_rank else "lookup",
@@ -267,20 +269,39 @@ def score(records: list[dict[str, Any]], sets: dict[str, RingSet], resamples: in
         if unjudged_hits:
             entry["no_answer_queries"] = {"queries": len(unjudged_hits),
                                           "returned_nothing": sum(1 for n in unjudged_hits if n == 0)}
+        if not s.in_mean:
+            entry["in_mean"] = False
         out["sets"][name] = entry
         for m in metrics.METRICS:
-            if rows:
+            if rows and s.in_mean:
                 macro[m].append(entry["metrics"][m]["mean"])
     out["macro_mean"] = {m: metrics.mean(v) for m, v in macro.items() if v}
+    timings = _server_timings(records)
+    if timings:
+        out["server_ms"] = timings
     return out
+
+
+def _at(xs: list[float], q: float) -> float:
+    """The value at quantile q of a sorted, non-empty list."""
+    return xs[min(len(xs) - 1, int(q * len(xs)))]
 
 
 def _percentiles(xs: list[float]) -> dict[str, float]:
     if not xs:
         return {}
-    def p(q):
-        return xs[min(len(xs) - 1, int(q * len(xs)))]
-    return {"p50": p(0.5), "p90": p(0.9), "p99": p(0.99), "max": xs[-1]}
+    return {"p50": _at(xs, 0.5), "p90": _at(xs, 0.9), "p99": _at(xs, 0.99), "max": xs[-1]}
+
+
+def _server_timings(records: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
+    """Each timing the system reported about itself, over all queries of the run that carry it."""
+    values: dict[str, list[float]] = {}
+    for r in records:
+        for name, ms in (r.get("server_ms") or {}).items():
+            if isinstance(ms, (int, float)) and not isinstance(ms, bool):
+                values.setdefault(name, []).append(float(ms))
+    return {name: {"queries": len(xs), "p50": _at(xs, 0.5), "p95": _at(xs, 0.95), "max": xs[-1]}
+            for name, xs in ((n, sorted(v)) for n, v in sorted(values.items()))}
 
 
 def per_query_values(run_dir: Path) -> dict[str, dict[str, dict[str, float]]]:
@@ -385,6 +406,13 @@ def report_markdown(run: dict[str, Any], result: dict[str, Any], comparison: dic
             n = e["no_answer_queries"]
             lines.append(f"- {name}: {n['queries']} queries have no relevant document; "
                          f"{n['returned_nothing']} of them returned nothing (not part of the metrics).")
+    lines += [f"- {name}: not part of the mean of sets." for name, e in result["sets"].items()
+              if e.get("in_mean") is False]
+    if result.get("server_ms"):
+        lines += ["", "### Server timings", "", "As the system reports them, over all queries of the run that carry one.",
+                  "", "| Timing | Queries | p50 ms | p95 ms | max ms |", "| --- | ---: | ---: | ---: | ---: |"]
+        lines += [f"| {name} | {t['queries']} | {t['p50']:.1f} | {t['p95']:.1f} | {t['max']:.1f} |"
+                  for name, t in result["server_ms"].items()]
     for name, e in result["sets"].items():
         if e.get("groups"):
             lines += ["", f"### {name} by query group", "", "| Group | Queries | nDCG@10 | Recall@50 | MRR@10 |",

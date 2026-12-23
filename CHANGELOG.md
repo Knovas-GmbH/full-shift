@@ -12,6 +12,9 @@
 - Ring 1 (docs/11-ring1.md): public retrieval sets (GermanQuAD, LegalQuAD,
   SQuAD, CUAD contract finding) scored with nDCG@10, Recall@50 and MRR@10;
   internal and public profiles; a BM25 floor and an Azure AI Search adapter.
+  A team's own set may pass its documents' titles and paths (`own_titles`) and
+  stay out of the mean of sets (`in_mean`); a system's own timings are summed
+  up per run.
 - Brain set (docs/12-brainset.md): list and count questions over the CUAD
   contracts, exact and threshold scoring, and an Azure AI Search + language
   model baseline.
