@@ -199,7 +199,8 @@ once; it never retries because it dislikes a response.
 
 The system returns a status (`answered`, `not_found` or `asked_back`), an answer
 text and the ids of the sources it names. The rule is fixed and reads no
-meaning: people check 10% of the scored jobs by hand before a result is used.
+meaning: before a result is used, people check by hand 10% of the scored jobs and
+every job whose diagnostics carry `check_by_hand`.
 
 **Values.** A value stands in the answer when its words do, whole and in order,
 in one of its spellings. `1'000`, `1,000`, `1 000` and `1000` are the same
@@ -221,9 +222,11 @@ The **answer is right** when:
    `count_wrong`, major). A count is a whole number or a word for 0 to 20 in
    German or English; "there are no ..." and the status `not_found` state 0.
    List numbering, citation markers, dates, amounts of money, percentages,
-   decimals, ids and the numbers of the question are no counts. The gold count
-   plays no part in the reading. When the text states another number too, the
-   diagnostics carry `other_numbers` and `check_by_hand`, and a person looks.
+   decimals, ids and the numbers of the question are no counts; an id that is
+   only a number is read as a number. The gold count plays no part in the
+   reading. When the text states another number too, the diagnostics carry
+   `other_numbers` and `check_by_hand`; when it states none that is read as a
+   count, they carry `check_by_hand`.
 
 A `must_not_contain` value is not found inside a longer `must_contain` value
 ("Annex A" in "Annex A 1").

@@ -448,6 +448,8 @@ class Scorer:
             if others:
                 diag["count"]["other_numbers"] = others
                 diag["check_by_hand"] = "the answer states more than one number"
+            elif stated is None and status == "answered":
+                diag["check_by_hand"] = "the answer states no number that is read as a count"
             if not diag["count"][rule]:
                 errors.append(("count_wrong", f"{stated} instead of {g['count']}"))
         return errors
@@ -457,7 +459,8 @@ class Scorer:
         """The first count the text states, and any other one. The numbers of the question are left out. It never looks
         at the gold count: an answer with several numbers is read the same way whether that helps it or not."""
         asked = {*tm.stated_counts(question), *(int(n) for n in tm.numbers(question) if len(n) < 16)}
-        counts = [n for n in dict.fromkeys(tm.stated_counts(text, source_ids)) if n not in asked]
+        ids = [i for i in source_ids if not i.strip().isdecimal()]         # an id that is only a number is also a count
+        counts = [n for n in dict.fromkeys(tm.stated_counts(text, ids)) if n not in asked]
         if not counts:
             return (0 if status == "not_found" else None), []
         return counts[0], counts[1:10]

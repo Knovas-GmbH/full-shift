@@ -378,6 +378,18 @@ def test_sourced_answer_with_several_numbers_is_marked_for_the_hand_check(scorer
     assert "check_by_hand" not in r["diagnostics"]
 
 
+def test_sourced_answer_without_a_readable_count_is_marked_for_the_hand_check(scorer):
+    c = src_card(count=40)
+    r = scorer.score(c, src("Ada owns all of them."))
+    assert names(r) == ["count_wrong"] and "no number" in r["diagnostics"]["check_by_hand"]
+    assert "check_by_hand" not in scorer.score(c, src("Nothing found.", status="not_found"))["diagnostics"]
+
+
+def test_sourced_answer_an_id_that_is_only_a_number_does_not_hide_the_count(scorer):
+    r = scorer.score(src_card(count=40, evidence=["40"]), src("She owns 40 of them [40].", sources=("40",)))
+    assert r["pass"] and r["diagnostics"]["count"]["stated"] == 40
+
+
 def test_a_named_source_id_is_no_count(scorer):
     c = src_card(count=40, evidence=["register 38"])
     c.input["question"] = "How many are there?"
