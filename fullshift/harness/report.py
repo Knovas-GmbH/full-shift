@@ -165,6 +165,10 @@ def compare(a: list[Score], b: list[Score], resamples: int = 2000, seed: int = 2
     if on not in COMPARE_ON:
         raise ValueError(f"cannot compare on {on!r}, only on {list(COMPARE_ON)}")
     if on != "pass":
+        if on == "sources_right":       # a question without an answer names no source to judge
+            unjudged = {r["card_id"] for r in [*a, *b] if r["job_type"] == "sourced_answer"
+                        and "answer_right" in r["diagnostics"] and on not in r["diagnostics"]}
+            a, b = ([r for r in rows if r["card_id"] not in unjudged] for rows in (a, b))
         a, b = ([{**r, "pass": bool(r["diagnostics"].get(on))} for r in rows if r["job_type"] == "sourced_answer"]
                 for rows in (a, b))
     ia, ib = {r["card_id"]: r for r in a}, {r["card_id"]: r for r in b}
@@ -238,10 +242,12 @@ def _usage_markdown(usage: dict[str, Any], jobs: int) -> list[str]:
     lines += ["| | Run | Mean per job | Median | Largest |", "| --- | ---: | ---: | ---: | ---: |"] if per_job else \
         ["| | Run |", "| --- | ---: |"]
     for k, total in usage["run"].items():
-        form = "{:.0f}" if k == "calls" else "{:.2f}"
+        def money(x):
+            return f"{x:.2g}" if 0 < x < 0.1 else f"{x:.2f}"
         name = "Calls" if k == "calls" else k.removeprefix("cost_").upper()
-        cells = [form.format(total)] + ([("{:.1f}" if k == "calls" else form).format(per_job[k][x])
-                                         for x in ("mean", "median", "max")] if per_job else [])
+        cells = [f"{total:.0f}" if k == "calls" else money(total)]
+        cells += [f"{per_job[k][x]:.1f}" if k == "calls" else money(per_job[k][x])
+                  for x in ("mean", "median", "max")] if per_job else []
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 

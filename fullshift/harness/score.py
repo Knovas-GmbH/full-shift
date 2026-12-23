@@ -413,17 +413,19 @@ class Scorer:
             if resp["status"] != "not_found":
                 errors.append(("claims_absent_answer", "answered although there is no answer"))
         else:
-            errors += self._expected(card, text, sources, params, diag)
-        forbidden = _spellings(g.get("must_not_contain", []))
-        errors += [("forbidden_value", v) for v in sorted(tm.find_values(forbidden, text))]
+            errors += self._expected(card, text, sources, resp["status"], params, diag)
+        forbidden, wanted = (_spellings(g.get(k, [])) for k in ("must_not_contain", "must_contain"))
+        # read together, so that the words of a wanted longer value do not count as a forbidden shorter one
+        both = {("no", k): v for k, v in forbidden.items()} | {("yes", k): v for k, v in wanted.items()}
+        errors += [("forbidden_value", v) for kind, v in sorted(tm.find_values(both, text)) if kind == "no"]
         diag["answer_right"] = not errors
-        if g["answerable"] and resp["status"] != "asked_back":
-            diag["sources_right"] = bool(set(g["evidence"]) & set(sources))
-            if not diag["sources_right"]:
+        if g["answerable"]:
+            diag["sources_right"] = resp["status"] != "asked_back" and bool(set(g["evidence"]) & set(sources))
+            if not diag["sources_right"] and resp["status"] != "asked_back":
                 errors.append(("source_missing", f"none of {g['evidence'][:3]} is among the sources"))
         return errors, diag
 
-    def _expected(self, card, text, sources, params, diag) -> list[tuple[str, str]]:
+    def _expected(self, card, text, sources, status, params, diag) -> list[tuple[str, str]]:
         g, rule = card.gold, params.get("rule", "exact")
         errors = []
         for v, spellings in _spellings(g.get("must_contain", [])).items():
@@ -438,26 +440,27 @@ class Scorer:
                 errors += [("member_missing", i) for i in sorted(gold - got)]
                 errors += [("member_wrong", i) for i in sorted(got - gold)]
         if "count" in g:
-            stated = self._stated_count(g["count"], card.input["question"], text, sources + g["evidence"])
+            stated, others = self._stated_count(card.input["question"], text, sources + g["evidence"], status)
             capped = min(stated or 0, 2 * g["count"] + 2)      # far off stays far off, without a huge set
             v = list_verdict(set(range(g["count"])), set(range(capped)))
             diag["count"] = {"gold": g["count"], "stated": stated, "exact": stated is not None and v["count_exact"],
                              "threshold": stated is not None and v["count_threshold"]}
+            if others:
+                diag["count"]["other_numbers"] = others
+                diag["check_by_hand"] = "the answer states more than one number"
             if not diag["count"][rule]:
                 errors.append(("count_wrong", f"{stated} instead of {g['count']}"))
         return errors
 
     @staticmethod
-    def _stated_count(gold: int, question: str, text: str, source_ids: list[str]) -> int | None:
-        """The number of the text nearest to the gold count, leaving out those of the question and of source ids."""
-        words, ids = tm.value_tokens(text), sorted((tm.value_tokens(i) for i in source_ids), key=len, reverse=True)
-        for wanted in ids:
-            for i in range(len(words) - len(wanted) + 1):
-                if wanted and words[i:i + len(wanted)] == wanted:
-                    words[i:i + len(wanted)] = [""] * len(wanted)
-        asked = set(tm.numbers(question))
-        stated = [int(w) for w in words if w.isdecimal() and w not in asked and len(w) < 16]
-        return min(stated, key=lambda n: abs(n - gold), default=None)
+    def _stated_count(question: str, text: str, source_ids: list[str], status: str) -> tuple[int | None, list[int]]:
+        """The first count the text states, and any other one. The numbers of the question are left out. It never looks
+        at the gold count: an answer with several numbers is read the same way whether that helps it or not."""
+        asked = {*tm.stated_counts(question), *(int(n) for n in tm.numbers(question) if len(n) < 16)}
+        counts = [n for n in dict.fromkeys(tm.stated_counts(text, source_ids)) if n not in asked]
+        if not counts:
+            return (0 if status == "not_found" else None), []
+        return counts[0], counts[1:10]
 
 
 # ---------------------------------------------------------------------- files

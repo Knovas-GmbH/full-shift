@@ -165,7 +165,9 @@ never sees sealed jobs one by one ([07-governance.md](07-governance.md) 7.2).
 - **Operations (T8):** load time, latency p50 and p95 per job type.
 - **Cost and calls** where the system reports them in `usage` (`calls`, and money
   as `cost_usd`, `cost_chf`, ...): for the run, per job (mean, median, largest)
-  and, in `report.json`, for every single job. Sealed jobs: the run's total only.
+  and, in `report.json`, for every single job. An adapter that gives up on a job
+  sets `usage` on the exception it raises, so that a job without an answer still
+  counts with what it cost. Sealed jobs: the run's total only.
 - **Failure view** (dev split only): job card, response and errors side by side.
 
 ## 10.9 Adapters

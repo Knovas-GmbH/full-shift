@@ -94,6 +94,12 @@ def _call_with_timeout(fn: Callable[[], Any], timeout: float) -> Any:
     return box["value"]
 
 
+def _spent(e: BaseException) -> dict[str, Any]:
+    """What a job without an answer still cost: an adapter sets it as `usage` on the exception it raises."""
+    usage = getattr(e, "usage", None)
+    return {"usage": usage} if isinstance(usage, dict) else {}
+
+
 class Runner:
     def __init__(self, cfg: RunConfig, adapter: Adapter, system: Any = None, log: Callable[[str], None] | None = None):
         self.cfg, self.adapter = cfg, adapter
@@ -215,14 +221,14 @@ class Runner:
                 rec.update(outcome="timeout", error=f"no answer within {self.cfg.timeout_s}s")
                 break
             except TimeoutError as e:            # the adapter's own limit, below the harness's
-                rec.update(outcome="timeout", error=str(e)[:300] or "the adapter gave up")
+                rec.update(outcome="timeout", error=str(e)[:300] or "the adapter gave up", **_spent(e))
                 break
             except TransportError as e:
-                rec.update(outcome="transport", error=str(e)[:300])
+                rec.update(outcome="transport", error=str(e)[:300], **_spent(e))
                 if attempt == 1:
                     continue
             except Exception as e:
-                rec.update(outcome="error", error=f"{type(e).__name__}: {str(e)[:300]}")
+                rec.update(outcome="error", error=f"{type(e).__name__}: {str(e)[:300]}", **_spent(e))
                 break
         rec["latency_ms"] = round((time.monotonic() - t0) * 1000, 1)
         return rec

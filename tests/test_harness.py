@@ -315,8 +315,52 @@ def test_an_adapter_that_gives_up_in_time_is_recorded_as_a_timeout(sourced):
     ("Dazu habe ich im Brain nichts gefunden.", True), ("Ich finde dazu keinen Eintrag.", True),
     ("Nothing found.", True), ("I could not find any contract for the loom.", True),
     ("Es gibt keine offenen Aufgaben dieser Art.", True), ("There are no such contracts.", True),
+    ("Leider liegen mir dazu keine Informationen vor.", True), ("Das ist nicht dokumentiert.", True),
+    ("I don't have information about that.", True), ("No information is available.", True),
+    ("Not found in the passages.", True),
     ("Ada Lovelace owns it.", False), ("Gefunden: 7 Verträge.", False), ("Der Vertrag endet am 3. Mai.", False),
 ])
 def test_says_not_found(text, nothing):
     from fullshift.harness.grounded import says_not_found
     assert says_not_found(text) is nothing
+
+
+def test_the_cost_of_a_job_without_an_answer_counts(sourced):
+    class Dear(OracleAdapter):
+        def run(self, request):
+            error = {"S:value": TimeoutError("own limit"), "S:count": RuntimeError("stopped")}.get(
+                self.cards[request["run_job_id"]].id)
+            if error:
+                error.usage = {"calls": 4, "cost_chf": 0.9}
+                raise error
+            return {**super().run(request), "usage": {"calls": 1, "cost_chf": 0.004}}
+
+    out = _simple_run(sourced, Dear())
+    write_scores(out / "scores.jsonl", _scores(sourced, out))
+    usage = write_report(out, load_scores(out / "scores.jsonl"), resamples=10)["usage"]
+    assert usage["jobs_reported"] == 3 and usage["run"] == {"calls": 9, "cost_chf": 1.804}
+
+
+def test_a_small_cost_is_not_shown_as_nothing(sourced):
+    class Cheap(OracleAdapter):
+        def run(self, request):
+            return {**super().run(request), "usage": {"cost_chf": 0.004}}
+
+    out = _simple_run(sourced, Cheap())
+    write_report(out, _scores(sourced, out), resamples=10)
+    assert "| CHF | 0.012 | 0.004 | 0.004 | 0.004 |" in (out / "report.md").read_text()
+
+
+def test_compare_on_sources_leaves_out_questions_without_an_answer(sourced):
+    rows = _scores(sourced, _simple_run(sourced, OracleAdapter()))
+    other = {**rows[0], "card_id": "L:1", "job_type": "lookup", "pass": False}
+    cmp = compare(rows + [other], rows + [other], resamples=10, on="sources_right")
+    assert cmp["overall"]["jobs"] == 2 and cmp["overall"]["pass_rate_a"] == 1.0
+    assert compare(rows + [other], rows, resamples=10, on="answer_right")["overall"]["jobs"] == 3
+
+
+def test_component_mode_reads_sources_written_as_text(sourced):
+    from fullshift.harness.grounded import Passage, read_sourced_answer
+    ps = [Passage("a", "x"), Passage("b", "y")]
+    assert read_sourced_answer('{"answer": "x", "sources": ["2", true, 9]}', ps)["sources"] == ["b"]
+    assert read_sourced_answer("Not found in the passages.", ps)["status"] == "not_found"

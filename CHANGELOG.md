@@ -7,7 +7,8 @@
   lists, counts and "nothing found"; answer and sources are recorded apart, and
   `fullshift compare --on answer_right` compares on the answer alone.
 - Reports show cost and calls per run and per job where a system reports `usage`.
-- An adapter that raises `TimeoutError` is recorded as `timeout`, not `error`.
+- An adapter that raises `TimeoutError` is recorded as `timeout`, not `error`;
+  `usage` on the exception of a failed job is recorded with it.
 - Ring 1 (docs/11-ring1.md): public retrieval sets (GermanQuAD, LegalQuAD,
   SQuAD, CUAD contract finding) scored with nDCG@10, Recall@50 and MRR@10;
   internal and public profiles; a BM25 floor and an Azure AI Search adapter.

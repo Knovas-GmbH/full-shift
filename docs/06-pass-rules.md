@@ -202,8 +202,10 @@ text and the ids of the sources it names. The rule is fixed and reads no
 meaning: people check 10% of the scored jobs by hand before a result is used.
 
 **Values.** A value stands in the answer when its words do, whole and in order,
-in one of its spellings. Numbers are compared by their digits (6.0), so
-`1'000`, `1,000` and `1000` are the same.
+in one of its spellings. `1'000`, `1,000`, `1 000` and `1000` are the same
+number, `1.50` and `1,5` too, and `1.50` is not `150`. A percent or currency
+sign counts (`15 %` is not `15 days`; `percent` and `EUR` are read as their
+signs); Markdown emphasis does not.
 
 The **answer is right** when:
 
@@ -215,14 +217,22 @@ The **answer is right** when:
    first and use up their words. A missing one is `member_missing`, a
    `non_members` item named is `member_wrong` (both major). Items the card does
    not know are not seen;
-5. for a count, the number stated is `count` (otherwise `count_wrong`, major).
-   Numbers of the question and of source ids are left out; of the others the
-   one nearest to `count` is read.
+5. for a count, the first count the text states is `count` (otherwise
+   `count_wrong`, major). A count is a whole number or a word for 0 to 20 in
+   German or English; "there are no ..." and the status `not_found` state 0.
+   List numbering, citation markers, dates, amounts of money, percentages,
+   decimals, ids and the numbers of the question are no counts. The gold count
+   plays no part in the reading. When the text states another number too, the
+   diagnostics carry `other_numbers` and `check_by_hand`, and a person looks.
+
+A `must_not_contain` value is not found inside a longer `must_contain` value
+("Annex A" in "Annex A 1").
 
 The **sources are right** when at least one `evidence` id is among the sources
 (otherwise `source_missing`, major). The job passes when both are right. The
 two are recorded apart in the diagnostics (`answer_right`, `sources_right`), and
 `fullshift compare --on answer_right` compares two runs on the first alone.
+`--on sources_right` leaves out the questions without an answer.
 
 Lists and counts are always reported on two rules, exact and threshold (at least
 90% of the members named and none wrongly; a number within 10%), the rules of

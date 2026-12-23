@@ -22,11 +22,14 @@ _SENT_END = re.compile(r"(?<=[.!?;:])\s+(?=\S)")
 NOT_FOUND = {"status": "not_found", "text": "Not found in the files.", "citations": []}
 SOURCED_NOT_FOUND = {"status": "not_found", "text": "Not found in the files.", "sources": []}
 _SAYS_NOT_FOUND = re.compile(
-    r"\b(?:nichts|nicht|keine[nrs]?|kein)\b[^.!?\n]{0,80}\b(?:gefunden|finden|vorhanden|hinterlegt|erfasst|verzeichnet)\b"
-    r"|\b(?:finde|fand|sehe|habe|gibt es|es gibt)\b[^.!?\n]{0,40}\b(?:nichts|keine[nrs]?|kein)\b"
-    r"|\bnothing (?:was )?found\b|\bfound nothing\b|\bno (?:results?|match(?:es)?|entr(?:y|ies)|such)\b"
+    r"\b(?:nichts|nicht|keine[nrs]?|kein)\b[^.!?\n]{0,80}\b(?:gefunden|finden|vorhanden|hinterlegt|erfasst|verzeichnet"
+    r"|dokumentiert|festgehalten|angegeben|bekannt|ersichtlich|vor)\b"
+    r"|\b(?:finde|fand|sehe|habe|liegen|liegt|gibt es|es gibt)\b[^.!?\n]{0,40}\b(?:nichts|keine[nrs]?|kein)\b"
+    r"|\bkeine (?:informationen|angaben|hinweise|daten|einträge)\b"
+    r"|\bnothing (?:was )?found\b|\bfound nothing\b|\bno (?:results?|match(?:es)?|entr(?:y|ies)|such|information|record)\b"
     r"|\b(?:did not|didn't|could not|couldn't|cannot|can't|can not) find\b|\b(?:there (?:is|are)|found|holds?|has|have) no\b"
-    r"|\bnot (?:found|recorded|in the (?:files|graph|brain))\b", re.I)
+    r"|\b(?:do not|don't|does not|doesn't) (?:have|hold|contain|say|state|mention)\b"
+    r"|\bnot (?:found|recorded|documented|stated|available|known|in the (?:files|graph|brain|passages))\b", re.I)
 
 
 @dataclass
@@ -196,18 +199,19 @@ def check_answer(text: str, passages: list[Passage], question: str, min_words: i
 
 def read_sourced_answer(text: str, passages: list[Passage]) -> dict[str, Any]:
     """The model's JSON as a sourced_answer response; its sources are the ids of the passages it names. A reply that
-    is no JSON is kept as the answer, without sources."""
+    is no JSON is kept as the answer, without sources; its status is read from its words."""
     s, e = (text or "").find("{"), (text or "").rfind("}")
     try:
         data = json.loads(text[s:e + 1]) if 0 <= s < e else None
     except json.JSONDecodeError:
         data = None
     if not isinstance(data, dict):
-        return {"status": "answered", "text": (text or "").strip(), "sources": []}
+        return {"status": "not_found" if says_not_found(text) else "answered", "text": (text or "").strip(), "sources": []}
     if data.get("not_found") or not str(data.get("answer") or "").strip():
         return dict(SOURCED_NOT_FOUND)
     nums = data.get("sources") if isinstance(data.get("sources"), list) else []
-    ids = [passages[n - 1].doc_id for n in nums if isinstance(n, int) and 1 <= n <= len(passages)]
+    nums = [int(str(n)) for n in nums if re.fullmatch(r"\d{1,4}", str(n))]       # 1 or "1", never true
+    ids = [passages[n - 1].doc_id for n in nums if 1 <= n <= len(passages)]
     return {"status": "answered", "text": str(data["answer"]).strip(), "sources": list(dict.fromkeys(ids))}
 
 

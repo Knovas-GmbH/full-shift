@@ -339,3 +339,67 @@ def test_usage_travels_from_the_record_to_the_score(scorer):
     r = src("Ada")
     assert "usage" not in scorer.score(src_card(must_contain=["Ada"]), r)
     assert scorer.score(src_card(must_contain=["Ada"]), {**r, "usage": {"calls": 2}})["usage"] == {"calls": 2}
+
+
+@pytest.mark.parametrize("gold, text, passes, stated", [
+    # the first count the text states is read, whatever the gold count is
+    (3, "There are 5 open contracts:\n1. A\n2. B\n3. C\n4. D\n5. E", False, 5),
+    (5, "There are 5 open contracts:\n1. A\n2. B\n3. C\n4. D\n5. E", True, 5),
+    (2, "There are 7 open contracts [1][2].", False, 7), (2, "There are 7 of them [1, 2].", False, 7),
+    (23, "As of 23 December 2026 there are 40.", False, 40), (23, "Stand 23.12.2026 sind es 40.", False, 40),
+    (2026, "In 2026 there are 40.", False, 40), (40, "Am 23. Dezember 2026 sind es 40.", True, 40),
+    (3, "There are 10, 3 of them with Zurich.", False, 10),
+    (12, "DEC-99 lists 40 contracts, see DEC-12.", False, 40),
+    (15, "On average 1.5 per client.", False, None), (30, "That is 30 % of all.", False, None),
+    (30, "They cost CHF 30 each.", False, None),
+    # number words, spaced thousands and none
+    (3, "There are three.", True, 3), (3, "Es sind drei.", True, 3), (3, "**3** Verträge sind offen.", True, 3),
+    (1000, "Es sind 1 000 Dokumente.", True, 1000), (1000, "Es sind 1'000 Dokumente.", True, 1000),
+    (0, "There are no open contracts.", True, 0), (0, "Es gibt keine offenen Verträge.", True, 0),
+    (1, "Es gibt nur einen.", True, 1), (0, "The list is empty.", False, None),
+])
+def test_sourced_answer_reads_the_count_without_looking_at_the_gold(scorer, gold, text, passes, stated):
+    c = src_card(count=gold)
+    c.input["question"] = "How many open contracts are there?"
+    r = scorer.score(c, src(text))
+    assert (r["pass"], r["diagnostics"]["count"]["stated"]) == (passes, stated)
+
+
+def test_sourced_answer_not_found_states_a_count_of_zero(scorer):
+    c = src_card(count=0)
+    assert scorer.score(c, src("Dazu ist nichts erfasst.", status="not_found"))["pass"]
+    assert names(scorer.score(src_card(count=4), src("Nothing.", status="not_found"))) == ["count_wrong"]
+
+
+def test_sourced_answer_with_several_numbers_is_marked_for_the_hand_check(scorer):
+    r = scorer.score(src_card(count=10), src("There are 10, 3 of them with Zurich."))
+    assert r["pass"] and r["diagnostics"]["count"]["other_numbers"] == [3] and r["diagnostics"]["check_by_hand"]
+    r = scorer.score(src_card(count=10), src("There are 10. All 10 are signed."))
+    assert "check_by_hand" not in r["diagnostics"]
+
+
+def test_a_named_source_id_is_no_count(scorer):
+    c = src_card(count=40, evidence=["register 38"])
+    c.input["question"] = "How many are there?"
+    assert scorer.score(c, src("In register 38 there are 40.", sources=["register 38"]))["pass"]
+
+
+@pytest.mark.parametrize("value, text, there", [
+    ("15 %", "after 15 days", False), ("15 %", "it is 15 percent", True), ("15 Prozent", "15% davon", True),
+    ("CHF 150", "CHF 1.50", False), ("CHF 1.50", "CHF 1,50 je Stück", True), ("CHF 1'000.00", "CHF 1000", True),
+    ("C++", "written in C", False), ("C++", "written in C++.", True), ("5 €", "5 Euro", True),
+    ("Ada Lovelace", "_Ada Lovelace_ and __others__", True), ("23.12.2026", "am 23.12.2026", True),
+])
+def test_values_keep_their_signs_and_lose_their_markup(scorer, value, text, there):
+    assert scorer.score(src_card(must_contain=[value]), src(text))["pass"] is there
+
+
+def test_a_wanted_longer_value_does_not_count_as_a_forbidden_shorter_one(scorer):
+    c = src_card(must_contain=["Annex A 1"], must_not_contain=["Annex A"])
+    assert scorer.score(c, src("It is Annex A 1."))["pass"]
+    assert names(scorer.score(c, src("It is Annex A 1, not Annex A."))) == ["forbidden_value"]
+
+
+def test_usage_of_a_job_without_an_answer_is_kept(scorer):
+    r = scorer.score(src_card(must_contain=["Ada"]), {"outcome": "timeout", "usage": {"cost_chf": 0.5}})
+    assert r["usage"] == {"cost_chf": 0.5} and names(r) == ["no_valid_response"]

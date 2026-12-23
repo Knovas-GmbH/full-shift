@@ -118,9 +118,18 @@ def test_sourced_answer_card_validates():
     ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"], "must_not_contain": ["Ada"]}, "both"),
     ({"answerable": False, "evidence": ["LIST-1"], "must_contain": ["Ada"]}, "without an answer"),
     ({"answerable": "yes", "evidence": ["DEC-7"], "must_contain": ["Ada"]}, "answerable"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"], "non_members": [{"id": "x"}]}, "never scored"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada", "->"]}, "can be compared"),
 ])
 def test_sourced_answer_gold_shape_is_checked(gold, problem):
     assert any(problem in e for e in _shape_problems(_sourced(gold=gold))), _shape_problems(_sourced(gold=gold))
+
+
+@pytest.mark.parametrize("question", ["Who signed the 12 contracts?", "Who signed the twelve contracts?"])
+def test_sourced_answer_refuses_a_count_its_question_names(question):
+    gold = {"answerable": True, "evidence": ["L"], "count": 12}
+    assert any("already names the count" in e for e in _shape_problems(_sourced(gold=gold, input={"question": question})))
+    assert _shape_problems(_sourced(gold={**gold, "count": 13}, input={"question": question})) == []
 
 
 def test_sourced_answer_refuses_an_unknown_field():

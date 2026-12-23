@@ -92,7 +92,13 @@ def _check_sourced_answer(card: JobCard) -> list[str]:
     ids = [m["id"] for m in g.get("members", [])] + [m["id"] for m in g.get("non_members", [])]
     for i in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"{i} is twice in members and non_members, or in both")
-    if "count" in g and str(g["count"]) in tm.numbers(card.input["question"]):
+    texts = [s for k in ("must_contain", "must_not_contain") for v in g.get(k, []) for s in (v if isinstance(v, list) else [v])]
+    texts += [n for k in ("members", "non_members") for m in g.get(k, []) for n in [m["id"], *m.get("names", [])]]
+    errors += [f"value {s!r} holds no word, number or sign that can be compared" for s in texts if not tm.value_tokens(s)]
+    if g.get("non_members") and not g.get("members"):
+        errors.append("non_members without members is never scored")
+    if "count" in g and (str(g["count"]) in tm.numbers(card.input["question"])
+                         or g["count"] in tm.stated_counts(card.input["question"])):
         errors.append("the question already names the count, so an answer cannot be scored")
     return errors
 
