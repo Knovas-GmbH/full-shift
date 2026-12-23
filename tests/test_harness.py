@@ -181,3 +181,186 @@ def test_compare_and_mcnemar(built, tmp_path):
     assert cmp["overall"]["difference"] > 0 and cmp["overall"]["only_b"] == 0
     assert mcnemar_exact(0, 0) == 1.0 and mcnemar_exact(10, 0) < 0.01
     assert abs(mcnemar_exact(5, 5) - 1.0) < 1e-9
+
+
+# ---------------------------------------------------------------- sourced_answer and cost (T-ANS-1..2, T-COST-1..2)
+
+@pytest.fixture
+def sourced(tmp_path):
+    """A pack whose documents and jobs are three sourced answers: a value, a count and one with nothing to find."""
+    from fullshift.jobcard import JobCard, Source, write_jobs
+    from fullshift.corpus import write_corpus
+    from fullshift.types import Document
+    docs = [Document(id="owner", title="Owner", path="/owner.txt", text="Ada Lovelace owns the engine contract."),
+            Document(id="list", title="List", path="/list.txt", text="The register holds 7 engine contracts.")]
+    golds = {"value": ("Who owns the engine contract?", {"answerable": True, "evidence": ["owner"],
+                                                         "must_contain": ["Ada Lovelace"]}),
+             "count": ("How many engine contracts are there?", {"answerable": True, "evidence": ["list"], "count": 7}),
+             "none": ("Who owns the loom?", {"answerable": False, "evidence": ["list"]})}
+    cards = [JobCard(id=f"S:{k}", pack="p", job="S-01", track="T1", job_type="sourced_answer", real_job="x",
+                     persona="associate", input={"question": q}, gold=g, pass_rule="x", split="dev",
+                     sources=[Source("own", "CC0")], group=k) for k, (q, g) in golds.items()]
+    write_corpus(tmp_path / "corpus.jsonl", docs)
+    write_jobs(tmp_path / "jobs" / "dev.jsonl", cards)
+    return tmp_path
+
+
+def _scores(built, out):
+    cards = load_cards(RunConfig(built=built))
+    return score_records(cards, load_records(out / "responses.jsonl"), load_corpus(built / "corpus.jsonl"))
+
+
+def _simple_run(built, adapter, system=None, **kw):
+    cfg = RunConfig(built=built, out=built / "results", concurrency=1, timeout_s=30, ready_poll_s=0.01, **kw)
+    return run(cfg, adapter, system, log=lambda m: None)
+
+
+def test_sourced_answer_has_its_own_response_format(sourced):
+    from fullshift.harness.responses import FORMAT_OF, check
+    assert FORMAT_OF["sourced_answer"] == "sourced_answer"
+    good = {"status": "answered", "text": "x", "sources": ["a"]}
+    assert check("sourced_answer", {"job_type": "sourced_answer", "response": good}) == []
+    for bad in ({"status": "maybe"}, {"text": None}, {"sources": "a"}, {"sources": [1]}, {"citations": []}):
+        assert check("sourced_answer", {"job_type": "sourced_answer", "response": {**good, **bad}})
+    assert all(s["pass"] for s in _scores(sourced, _simple_run(sourced, OracleAdapter())))
+    assert [s["card_id"] for s in _scores(sourced, _simple_run(sourced, NullAdapter())) if s["pass"]] == ["S:none"]
+
+
+def test_component_mode_answers_a_sourced_job_from_its_passages(sourced):
+    asked = []
+
+    def fake_generate(system, messages, max_tokens):
+        content = messages[-1]["content"]
+        asked.append((system, content))
+        if "loom" in content:
+            return '{"not_found": true}'
+        number = next(i for i in (1, 2) if f"[{i}]" in content and
+                      ("7 engine" if "How many" in content else "Ada") in content.split(f"[{i}]")[1].split("[")[0])
+        answer = "There are 7." if "How many" in content else "Ada Lovelace."
+        return json.dumps({"answer": answer, "sources": [number, 99]})
+
+    adapter = BM25Adapter()
+    out = _simple_run(sourced, adapter, ComponentSystem(adapter, fake_generate), mode="component")
+    records = load_records(out / "responses.jsonl")
+    assert records["S:value"]["response"]["response"] == {"status": "answered", "text": "Ada Lovelace.", "sources": ["owner"]}
+    assert records["S:none"]["response"]["response"]["status"] == "not_found"
+    assert len(asked) == 3 and all(s["pass"] for s in _scores(sourced, out))
+
+
+def test_a_reply_that_is_no_json_is_an_answer_without_sources(sourced):
+    adapter = BM25Adapter()
+    out = _simple_run(sourced, adapter, ComponentSystem(adapter, lambda *a: "Ada Lovelace, I think."), mode="component")
+    r = {s["card_id"]: s for s in _scores(sourced, out)}["S:value"]
+    assert r["diagnostics"]["answer_right"] and not r["diagnostics"]["sources_right"]
+
+
+def test_report_shows_cost_and_calls_per_job_and_run(sourced):
+    class Priced(OracleAdapter):
+        def run(self, request):
+            card = self.cards[request["run_job_id"]]
+            usage = {"S:value": {"calls": 3, "cost_chf": 0.30}, "S:count": {"calls": 5, "cost_chf": 0.50}}
+            return {**super().run(request), "usage": usage.get(card.id)}
+
+    out = _simple_run(sourced, Priced())
+    write_scores(out / "scores.jsonl", _scores(sourced, out))
+    rep = write_report(out, load_scores(out / "scores.jsonl"), resamples=10)
+    cost = rep["usage"]
+    assert cost["jobs_reported"] == 2 and cost["run"] == {"calls": 8, "cost_chf": 0.8}
+    assert cost["per_job"]["cost_chf"] == {"mean": 0.4, "median": 0.4, "max": 0.5}
+    assert cost["by_job"]["S-01"]["calls"] == 4
+    assert cost["jobs"] == {"S:count": {"calls": 5, "cost_chf": 0.5}, "S:value": {"calls": 3, "cost_chf": 0.3}}
+    md = (out / "report.md").read_text()
+    assert "## Cost and calls" in md and "| CHF | 0.80 |" in md and "2 of 3 jobs" in md
+
+
+def test_report_without_usage_is_unchanged(sourced):
+    out = _simple_run(sourced, OracleAdapter())
+    rep = write_report(out, _scores(sourced, out), resamples=10)
+    assert "usage" not in rep and "Cost" not in (out / "report.md").read_text()
+
+
+def test_sealed_report_shows_no_cost_per_job(sourced):
+    from fullshift.harness.report import build_report
+    rows = [{**s, "usage": {"calls": 1}} for s in _scores(sourced, _simple_run(sourced, OracleAdapter()))]
+    usage = build_report(rows, resamples=10, sealed=True)["usage"]
+    assert usage["run"] == {"calls": 3} and "jobs" not in usage and "by_job" not in usage
+
+
+def test_compare_on_the_answer_alone(sourced):
+    class NoSource(OracleAdapter):
+        def run(self, request):
+            r = super().run(request)
+            r["response"]["sources"] = []
+            return r
+
+    a, b = (_scores(sourced, _simple_run(sourced, x)) for x in (OracleAdapter(), NoSource()))
+    assert compare(a, b, resamples=10)["overall"]["only_a"] == 2
+    right = compare(a, b, resamples=10, on="answer_right")
+    assert right["overall"]["only_a"] == 0 and right["on"] == "answer_right"
+    with pytest.raises(ValueError):
+        compare(a, b, on="answer_rigth")
+
+
+def test_an_adapter_that_gives_up_in_time_is_recorded_as_a_timeout(sourced):
+    class Slow(NullAdapter):
+        def run(self, request):
+            raise TimeoutError("own limit of 540 s")
+
+    records = load_records(_simple_run(sourced, Slow()) / "responses.jsonl")
+    assert {r["outcome"] for r in records.values()} == {"timeout"}
+    assert "own limit" in records["S:none"]["error"]
+
+
+@pytest.mark.parametrize("text, nothing", [
+    ("Dazu habe ich im Brain nichts gefunden.", True), ("Ich finde dazu keinen Eintrag.", True),
+    ("Nothing found.", True), ("I could not find any contract for the loom.", True),
+    ("Es gibt keine offenen Aufgaben dieser Art.", True), ("There are no such contracts.", True),
+    ("Leider liegen mir dazu keine Informationen vor.", True), ("Das ist nicht dokumentiert.", True),
+    ("I don't have information about that.", True), ("No information is available.", True),
+    ("Not found in the passages.", True),
+    ("Ada Lovelace owns it.", False), ("Gefunden: 7 Verträge.", False), ("Der Vertrag endet am 3. Mai.", False),
+])
+def test_says_not_found(text, nothing):
+    from fullshift.harness.grounded import says_not_found
+    assert says_not_found(text) is nothing
+
+
+def test_the_cost_of_a_job_without_an_answer_counts(sourced):
+    class Dear(OracleAdapter):
+        def run(self, request):
+            error = {"S:value": TimeoutError("own limit"), "S:count": RuntimeError("stopped")}.get(
+                self.cards[request["run_job_id"]].id)
+            if error:
+                error.usage = {"calls": 4, "cost_chf": 0.9}
+                raise error
+            return {**super().run(request), "usage": {"calls": 1, "cost_chf": 0.004}}
+
+    out = _simple_run(sourced, Dear())
+    write_scores(out / "scores.jsonl", _scores(sourced, out))
+    usage = write_report(out, load_scores(out / "scores.jsonl"), resamples=10)["usage"]
+    assert usage["jobs_reported"] == 3 and usage["run"] == {"calls": 9, "cost_chf": 1.804}
+
+
+def test_a_small_cost_is_not_shown_as_nothing(sourced):
+    class Cheap(OracleAdapter):
+        def run(self, request):
+            return {**super().run(request), "usage": {"cost_chf": 0.004}}
+
+    out = _simple_run(sourced, Cheap())
+    write_report(out, _scores(sourced, out), resamples=10)
+    assert "| CHF | 0.012 | 0.004 | 0.004 | 0.004 |" in (out / "report.md").read_text()
+
+
+def test_compare_on_sources_leaves_out_questions_without_an_answer(sourced):
+    rows = _scores(sourced, _simple_run(sourced, OracleAdapter()))
+    other = {**rows[0], "card_id": "L:1", "job_type": "lookup", "pass": False}
+    cmp = compare(rows + [other], rows + [other], resamples=10, on="sources_right")
+    assert cmp["overall"]["jobs"] == 2 and cmp["overall"]["pass_rate_a"] == 1.0
+    assert compare(rows + [other], rows, resamples=10, on="answer_right")["overall"]["jobs"] == 3
+
+
+def test_component_mode_reads_sources_written_as_text(sourced):
+    from fullshift.harness.grounded import Passage, read_sourced_answer
+    ps = [Passage("a", "x"), Passage("b", "y")]
+    assert read_sourced_answer('{"answer": "x", "sources": ["2", true, 9]}', ps)["sources"] == ["b"]
+    assert read_sourced_answer("Not found in the passages.", ps)["status"] == "not_found"

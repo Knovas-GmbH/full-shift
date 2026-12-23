@@ -101,6 +101,9 @@ system. Their answers are turned into the response format by fixed rules:
   compared systems uses, at temperature 0, with a published prompt, and people
   check 10% of its verdicts ([01-method.md](01-method.md) 1.8).
 - Lists of documents are read from the sources the system linked.
+- `sourced_answer` jobs need no quotes: the text and the named sources are the
+  response. `grounded.says_not_found` reads the status from fixed German and
+  English phrases; the 10% check by hand of [06-pass-rules.md](06-pass-rules.md) 6.9 covers it.
 
 ## 10.5 Modes
 
@@ -159,8 +162,12 @@ never sees sealed jobs one by one ([07-governance.md](07-governance.md) 7.2).
   10 points and an interval that excludes zero).
 - **Slices:** job, language, difficulty tags, tier, licence class. Results on
   non-commercial jobs appear separately and never in a headline.
-- **Operations (T8):** load time, latency p50 and p95 per job type, cost per
-  100 jobs where reported.
+- **Operations (T8):** load time, latency p50 and p95 per job type.
+- **Cost and calls** where the system reports them in `usage` (`calls`, and money
+  as `cost_usd`, `cost_chf`, ...): for the run, per job (mean, median, largest)
+  and, in `report.json`, for every single job. An adapter that gives up on a job
+  sets `usage` on the exception it raises, so that a job without an answer still
+  counts with what it cost. Sealed jobs: the run's total only.
 - **Failure view** (dev split only): job card, response and errors side by side.
 
 ## 10.9 Adapters
@@ -233,6 +240,7 @@ fullshift run --adapter bm25 --split dev --label bm25         # writes results/<
 fullshift score results/<run-id>                              # scores.jsonl, by docs/06-pass-rules.md
 fullshift report results/<run-id>                             # report.json and report.md
 fullshift compare results/<run-a> results/<run-b>             # paired comparison with McNemar and intervals
+                                                              # --on answer_right: sourced_answer jobs, sources left out
 ```
 
 | Option of `run` | Default | Effect |

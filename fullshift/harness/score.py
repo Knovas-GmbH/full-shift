@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 from .. import textmatch as tm
 from ..jobcard import JobCard
+from ..brainset.score import list_verdict
 from ..types import Document
 from . import responses
 
@@ -24,7 +25,14 @@ DEFAULTS: dict[str, Any] = {
     "min_quote_words": 3,
     "min_span_cover": 0.5,
 }
+SEVERITY = {"claims_absent_answer": "critical"}
+"""Severity of an error its card does not name, where it is not major."""
 _EPS = 1e-9
+
+
+def _spellings(values: list) -> dict[str, list[str]]:
+    """must_contain and must_not_contain entries (a text or a list of spellings), by a name to report."""
+    return {" / ".join(v): v for v in ([x] if isinstance(x, str) else x for x in values)}
 
 
 class _Docs:
@@ -96,6 +104,8 @@ class Scorer:
         if record is None:
             return self._fail(out, card, "no_valid_response", "no record")
         out["latency_ms"] = record.get("latency_ms")
+        if record.get("usage"):
+            out["usage"] = record["usage"]
         if record.get("outcome") != "ok":
             return self._fail(out, card, "no_valid_response", f"outcome {record.get('outcome')}")
         fmt = responses.FORMAT_OF[card.job_type]
@@ -108,7 +118,7 @@ class Scorer:
         fn = getattr(self, "_" + card.job_type)
         errors, diag = fn(card, resp, params)
         out["diagnostics"] = diag
-        out["errors"] = [{"name": n, "severity": card.severity.get(n, "major"), "detail": d}
+        out["errors"] = [{"name": n, "severity": card.severity.get(n, SEVERITY.get(n, "major")), "detail": d}
                          for n, d in errors]
         out["critical"] = any(e["severity"] == "critical" for e in out["errors"])
         out["pass"] = not out["errors"]
@@ -390,6 +400,67 @@ class Scorer:
             if tm.whole_word(v, material):
                 errors.append(("old_value_given", v))
         return errors, diag
+
+    # ------------------------------------------------------------------ sourced answers
+
+    def _sourced_answer(self, card, resp, params):
+        g, text, sources = card.gold, resp["text"], resp["sources"]
+        diag: dict[str, Any] = {"status": resp["status"], "sources": len(sources)}
+        errors = []
+        if resp["status"] == "asked_back":
+            errors.append(("asked_back", "asked a question instead of answering"))
+        elif not g["answerable"]:
+            if resp["status"] != "not_found":
+                errors.append(("claims_absent_answer", "answered although there is no answer"))
+        else:
+            errors += self._expected(card, text, sources, resp["status"], params, diag)
+        forbidden, wanted = (_spellings(g.get(k, [])) for k in ("must_not_contain", "must_contain"))
+        # read together, so that the words of a wanted longer value do not count as a forbidden shorter one
+        both = {("no", k): v for k, v in forbidden.items()} | {("yes", k): v for k, v in wanted.items()}
+        errors += [("forbidden_value", v) for kind, v in sorted(tm.find_values(both, text)) if kind == "no"]
+        diag["answer_right"] = not errors
+        if g["answerable"]:
+            diag["sources_right"] = resp["status"] != "asked_back" and bool(set(g["evidence"]) & set(sources))
+            if not diag["sources_right"] and resp["status"] != "asked_back":
+                errors.append(("source_missing", f"none of {g['evidence'][:3]} is among the sources"))
+        return errors, diag
+
+    def _expected(self, card, text, sources, status, params, diag) -> list[tuple[str, str]]:
+        g, rule = card.gold, params.get("rule", "exact")
+        errors = []
+        for v, spellings in _spellings(g.get("must_contain", [])).items():
+            if not tm.find_values({v: spellings}, text):       # one by one: two values may share words
+                errors.append(("value_missing", v))
+        if g.get("members"):
+            gold = {m["id"] for m in g["members"]}
+            known = {m["id"]: [m["id"], *m.get("names", [])] for m in g["members"] + g.get("non_members", [])}
+            got = tm.find_values(known, text)
+            diag["list"] = verdict = list_verdict(gold, got)
+            if not verdict[rule]:
+                errors += [("member_missing", i) for i in sorted(gold - got)]
+                errors += [("member_wrong", i) for i in sorted(got - gold)]
+        if "count" in g:
+            stated, others = self._stated_count(card.input["question"], text, sources + g["evidence"], status)
+            capped = min(stated or 0, 2 * g["count"] + 2)      # far off stays far off, without a huge set
+            v = list_verdict(set(range(g["count"])), set(range(capped)))
+            diag["count"] = {"gold": g["count"], "stated": stated, "exact": stated is not None and v["count_exact"],
+                             "threshold": stated is not None and v["count_threshold"]}
+            if others:
+                diag["count"]["other_numbers"] = others
+                diag["check_by_hand"] = "the answer states more than one number"
+            if not diag["count"][rule]:
+                errors.append(("count_wrong", f"{stated} instead of {g['count']}"))
+        return errors
+
+    @staticmethod
+    def _stated_count(question: str, text: str, source_ids: list[str], status: str) -> tuple[int | None, list[int]]:
+        """The first count the text states, and any other one. The numbers of the question are left out. It never looks
+        at the gold count: an answer with several numbers is read the same way whether that helps it or not."""
+        asked = {*tm.stated_counts(question), *(int(n) for n in tm.numbers(question) if len(n) < 16)}
+        counts = [n for n in dict.fromkeys(tm.stated_counts(text, source_ids)) if n not in asked]
+        if not counts:
+            return (0 if status == "not_found" else None), []
+        return counts[0], counts[1:10]
 
 
 # ---------------------------------------------------------------------- files

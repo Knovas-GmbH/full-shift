@@ -99,6 +99,88 @@ def whole_word(value: str, text: str) -> bool:
     return False
 
 
+_SPACED_NUMBER = re.compile(r"(?<![\d.,'])\d{1,3}(?: \d{3})+(?!\d)")
+_THOUSANDS = re.compile(r"\d{1,3}(?:([.,'])\d{3})(?:\1\d{3})*")
+_DECIMAL = re.compile(r"(\d+|\d{1,3}(?:[.,']\d{3})+)[.,](\d+)")
+_VALUE_TOKEN = re.compile(r"\d+(?:[.,'](?=\d)\d+)*|[^\W_]+(?:\+\+|#(?!\w))?|[%€$£]")
+_SAME_SIGN = {"percent": "%", "prozent": "%", "eur": "€", "euro": "€", "usd": "$"}
+
+
+def _plain_number(number: str) -> str:
+    """One spelling per number: 1'000 and 1,000 are 1000, 1.50 and 1,5 are 1.5. Other forms (dates, versions) stay."""
+    if _THOUSANDS.fullmatch(number):
+        return re.sub(r"\D", "", number)
+    decimal = _DECIMAL.fullmatch(number)
+    if decimal:
+        return (re.sub(r"\D", "", decimal[1]) + "." + decimal[2]).rstrip("0").rstrip(".")
+    return number
+
+
+def value_tokens(text: str) -> list[str]:
+    """Tokens for comparing values. Numbers get one spelling (1'000, 1,000, 1 000 and 1000 are the same; 1.50 is not
+    150), a percent or currency sign counts, and Markdown emphasis (also with underscores) does not."""
+    t = _SPACED_NUMBER.sub(lambda m: m.group().replace(" ", ""), normalize(text))
+    return [_SAME_SIGN.get(w, w) for w in _VALUE_TOKEN.findall(_NUMBER.sub(lambda m: _plain_number(m.group()), t))]
+
+
+def find_values(values: dict[str, list[str]], text: str) -> set[str]:
+    """Keys whose value (one of its spellings) stands in the text as whole words. Longer spellings are read
+    first and use up their words, so "Annex A 1" does not also count as "Annex A"."""
+    words = value_tokens(text)
+    spellings = sorted(((value_tokens(s), key) for key, ss in values.items() for s in ss),
+                       key=lambda x: -len(x[0]))
+    found: set[str] = set()
+    for wanted, key in spellings:
+        n = len(wanted)
+        for i in range(len(words) - n + 1) if n else ():
+            if words[i:i + n] == wanted:
+                found.add(key)
+                words[i:i + n] = [""] * n
+    return found
+
+
+_MONTH = (r"(?:jan(?:uar|uary)?|feb(?:ruar|ruary)?|m(?:ä|ae)rz|mar(?:ch)?|apr(?:il)?|mai|may|jun[ie]?|jul[iy]?|aug(?:ust)?"
+          r"|sep(?:t(?:ember)?)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?)\b\.?")
+_LIST_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?(?:\*\*)?\d{1,3}[.)](?:\*\*)?[ \t]|^[ \t]*\|[ \t]*\d{1,3}[ \t]*\|", re.M)
+_NO_COUNT = [re.compile(x) for x in (
+    r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]",                                                  # citation markers
+    r"\b\d{4}-\d{2}-\d{2}\b", r"\b\d{1,2}\. ?\d{1,2}\.(?: ?\d{4}| ?\d{2})?(?!\d)",      # dates
+    rf"\b\d{{1,2}}(?:\.|st|nd|rd|th)? (?:of )?{_MONTH}(?:,? \d{{4}}\b)?",
+    rf"\b{_MONTH} (?:\d{{1,2}}(?:st|nd|rd|th)?,? )?\d{{4}}\b", rf"\b{_MONTH} \d{{1,2}}(?:st|nd|rd|th)?\b(?! \w)",
+    r"\b(?:in|im jahr|seit|since|stand|by|until|bis|ab|from|per|year|jahr|of) (?:19|20)\d{2}\b",
+    r"\b\d{1,2}:\d{2}\b",
+    r"(?:\b(?:chf|eur|usd|fr\.)|[€$£]) ?\d[\d.,' ]*", r"\b\d[\d.,']* ?(?:%|prozent\b|percent\b|chf\b|eur\b|usd\b|[€$£])",
+    r"\b[^\W\d_]\w*(?:-\w+)*-\d[\w.-]*",                                              # ids: DEC-12, SS-1232
+)]
+_COUNT_WORDS = {w: str(n) for words in (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty",
+    "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn "
+    "achtzehn neunzehn zwanzig") for n, w in enumerate(words.split())}
+_NONE = re.compile(r"\bthere (?:are|is|were|was) (?:currently |now )?(?:no|none)\b|\bnone\b|\bfound no\b"
+                   r"|\b(?:es gibt|gibt es|sind|ist|habe ich)(?: \w+){0,3}? kein(?:e[nrs]?)?\b|\bkeine einzige[nrs]?\b")
+_ONE = re.compile(r"\b(?:genau|nur|bloss|lediglich) eine?[nrs]?\b|\beine?[nrs]? einzige[nrs]?\b")
+_WORDS = re.compile(r"(?<![\w-])(?!(?:one|eins) (?:of|von|another)\b)(?<!no )(?:" + "|".join(_COUNT_WORDS) + r")(?![\w-])")
+_WHOLE = re.compile(r"(?<![\w.,'])\d+(?:[.,'](?=\d)\d+)*(?!\w)")
+
+
+def stated_counts(text: str, leave_out: list[str] = ()) -> list[int]:
+    """The counts a text states, in its order: whole numbers and the words for 0 to 20 in German and English. List
+    numbering, citation markers, dates, amounts of money, percentages, decimals and ids are no counts, nor are the
+    texts to leave out (ids of sources)."""
+    t = normalize(_LIST_MARK.sub(" ", text or ""))
+    for i in sorted(filter(None, map(normalize, leave_out)), key=len, reverse=True):
+        t = re.sub(rf"(?<!\w){re.escape(i)}(?!\w)", " ; ", t)
+    t = re.sub(r"[*_`]+", "", t)
+    for pattern in _NO_COUNT:
+        t = pattern.sub(" ; ", t)
+    t = _ONE.sub(" 1 ", _NONE.sub(" 0 ", t))
+    t = _WORDS.sub(lambda m: _COUNT_WORDS[m.group()], t)
+    t = _SPACED_NUMBER.sub(lambda m: m.group().replace(" ", ""), t)
+    numbers_ = [_plain_number(m) for m in _WHOLE.findall(t)]
+    return [int(n) for n in numbers_ if n.isdecimal() and len(n) < 16]
+
+
 def overlap(a: tuple[int, int], b: tuple[int, int]) -> int:
     return max(0, min(a[1], b[1]) - max(a[0], b[0]))
 

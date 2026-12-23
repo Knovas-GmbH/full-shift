@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from . import textmatch as tm
 from .jobcard import JobCard, read_jobs
 from .types import Document
 
@@ -74,6 +75,31 @@ def check_card(card: JobCard, corpus: dict[str, Document]) -> list[str]:
             need(ch["doc_id"], "input.changes")
             if ch["kind"] == "upsert" and ch.get("document", {}).get("id") != ch["doc_id"]:
                 errors.append("upsert change: document id differs from doc_id")
+    elif card.job_type == "sourced_answer" and not errors:
+        errors += _check_sourced_answer(card)
+    return errors
+
+
+def _check_sourced_answer(card: JobCard) -> list[str]:
+    """The sources may live outside the corpus (a knowledge graph), so only the card itself is checked."""
+    g, errors = card.gold, []
+
+    def spellings(values: list) -> set[tuple[str, ...]]:
+        return {tuple(tm.value_tokens(s)) for v in values for s in (v if isinstance(v, list) else [v])}
+
+    for name in sorted(" ".join(x) for x in spellings(g.get("must_contain", [])) & spellings(g.get("must_not_contain", []))):
+        errors.append(f"value {name!r} is in both must_contain and must_not_contain")
+    ids = [m["id"] for m in g.get("members", [])] + [m["id"] for m in g.get("non_members", [])]
+    for i in sorted({i for i in ids if ids.count(i) > 1}):
+        errors.append(f"{i} is twice in members and non_members, or in both")
+    texts = [s for k in ("must_contain", "must_not_contain") for v in g.get(k, []) for s in (v if isinstance(v, list) else [v])]
+    texts += [n for k in ("members", "non_members") for m in g.get(k, []) for n in [m["id"], *m.get("names", [])]]
+    errors += [f"value {s!r} holds no word, number or sign that can be compared" for s in texts if not tm.value_tokens(s)]
+    if g.get("non_members") and not g.get("members"):
+        errors.append("non_members without members is never scored")
+    if "count" in g and (str(g["count"]) in tm.numbers(card.input["question"])
+                         or g["count"] in tm.stated_counts(card.input["question"])):
+        errors.append("the question already names the count, so an answer cannot be scored")
     return errors
 
 

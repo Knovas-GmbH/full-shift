@@ -30,6 +30,11 @@
 Add it to `JOB_TYPES` and `_validate_shape` in `fullshift/jobcard.py`, describe
 its `input` and `gold` in [02-job-card.md](02-job-card.md), define its pass rule in
 [06-pass-rules.md](06-pass-rules.md), and add a check in `fullshift/validate.py`.
+The harness needs its response format (`harness/responses.py`,
+`docs/response.schema.json`), its scorer (`harness/score.py`), its branch in the
+reference answerer (`harness/answerer.py`) and its oracle and null answers
+(`harness/baselines.py`). Write `docs/jobcard.schema.json` again with
+`fullshift schema`.
 
 ## 8.3 A new pack
 

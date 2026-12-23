@@ -12,8 +12,9 @@ import re
 from typing import Any
 
 from .adapter import Adapter
-from .grounded import (ANSWER_INSTRUCTION, FIELDS_INSTRUCTION, NOT_FOUND, Generate, Passage, answer_messages,
-                       check_answer, check_fields, fields_messages, fit_passages, number_passages)
+from .grounded import (ANSWER_INSTRUCTION, FIELDS_INSTRUCTION, NOT_FOUND, SOURCED_INSTRUCTION, Generate, Passage,
+                       check_answer, check_fields, answer_messages, fields_messages, fit_passages, number_passages,
+                       read_sourced_answer)
 
 LIST_INSTRUCTION = """You decide which numbered passages satisfy a request about a company's files, using only the passages.
 Answer with one JSON object and nothing else: {"sources": [<passage numbers that satisfy the request>]}.
@@ -45,6 +46,13 @@ class ComponentSystem:
             ans, removed = check_answer(text, ps, i["question"])
             ans["passages"] = [p.to_response() for p in ps]
             return {"job_type": t, "response": ans, "trace": {"removed": removed}}
+        if t == "sourced_answer":
+            ps = fit_passages(self._retrieve(rid, i["question"], int(i.get("k", 10))), self.prompt_bytes)
+            text = self.generate(SOURCED_INSTRUCTION, [{"role": "user", "content":
+                                 f"Numbered passages:\n\n{number_passages(ps)}\n\nQuestion: {i['question']}"}],
+                                 self.max_tokens)
+            return {"job_type": t, "response": read_sourced_answer(text, ps),
+                    "trace": {"passages": [p.doc_id for p in ps]}}
         if t == "extract_fields":
             title = i.get("document_title", "")
             return {"job_type": t, "response": {"fields": self._fields(rid, i["document"], title, i["fields"])}}

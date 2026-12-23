@@ -194,3 +194,51 @@ fails with `no_valid_response` (major). These are counted separately so that
 infrastructure trouble stays visible: a run with more than 2% of such jobs in
 any track is repeated, not reported. A harness may retry a transport error
 once; it never retries because it dislikes a response.
+
+## 6.9 sourced_answer
+
+The system returns a status (`answered`, `not_found` or `asked_back`), an answer
+text and the ids of the sources it names. The rule is fixed and reads no
+meaning: people check 10% of the scored jobs by hand before a result is used.
+
+**Values.** A value stands in the answer when its words do, whole and in order,
+in one of its spellings. `1'000`, `1,000`, `1 000` and `1000` are the same
+number, `1.50` and `1,5` too, and `1.50` is not `150`. A percent or currency
+sign counts (`15 %` is not `15 days`; `percent` and `EUR` are read as their
+signs); Markdown emphasis does not.
+
+The **answer is right** when:
+
+1. the status is not `asked_back` (otherwise `asked_back`, major);
+2. every `must_contain` value stands in the text (otherwise `value_missing`, major);
+3. no `must_not_contain` value does (otherwise `forbidden_value`, major unless the card says critical);
+4. for a list, the members named are the gold set. A member counts as named
+   when its id or one of its names stands in the text; longer names are read
+   first and use up their words. A missing one is `member_missing`, a
+   `non_members` item named is `member_wrong` (both major). Items the card does
+   not know are not seen;
+5. for a count, the first count the text states is `count` (otherwise
+   `count_wrong`, major). A count is a whole number or a word for 0 to 20 in
+   German or English; "there are no ..." and the status `not_found` state 0.
+   List numbering, citation markers, dates, amounts of money, percentages,
+   decimals, ids and the numbers of the question are no counts. The gold count
+   plays no part in the reading. When the text states another number too, the
+   diagnostics carry `other_numbers` and `check_by_hand`, and a person looks.
+
+A `must_not_contain` value is not found inside a longer `must_contain` value
+("Annex A" in "Annex A 1").
+
+The **sources are right** when at least one `evidence` id is among the sources
+(otherwise `source_missing`, major). The job passes when both are right. The
+two are recorded apart in the diagnostics (`answer_right`, `sources_right`), and
+`fullshift compare --on answer_right` compares two runs on the first alone.
+`--on sources_right` leaves out the questions without an answer.
+
+Lists and counts are always reported on two rules, exact and threshold (at least
+90% of the members named and none wrongly; a number within 10%), the rules of
+the Brain set ([12-brainset.md](12-brainset.md)). `pass_params` `{"rule": "exact"}`
+(the default) or `{"rule": "threshold"}` says which one decides.
+
+When `gold.answerable` is false, the job passes only with the status
+`not_found`; `answered` is `claims_absent_answer`, critical. Sources are not
+judged then.

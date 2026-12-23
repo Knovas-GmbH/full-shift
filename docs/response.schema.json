@@ -6,7 +6,7 @@
   "type": "object",
   "required": ["job_type", "response"],
   "properties": {
-    "job_type": {"enum": ["lookup", "extract_fields", "compare", "answer", "list", "freshness"]},
+    "job_type": {"enum": ["lookup", "extract_fields", "compare", "answer", "list", "freshness", "sourced_answer"]},
     "response": {"type": "object"},
     "usage": {"$ref": "#/$defs/usage"},
     "trace": {
@@ -26,7 +26,9 @@
     {"if": {"properties": {"job_type": {"const": "list"}}},
      "then": {"properties": {"response": {"$ref": "#/$defs/list"}}}},
     {"if": {"properties": {"job_type": {"const": "freshness"}}},
-     "then": {"properties": {"response": {"$ref": "#/$defs/freshness"}}}}
+     "then": {"properties": {"response": {"$ref": "#/$defs/freshness"}}}},
+    {"if": {"properties": {"job_type": {"const": "sourced_answer"}}},
+     "then": {"properties": {"response": {"$ref": "#/$defs/sourced_answer"}}}}
   ],
   "$defs": {
     "passage": {
@@ -116,6 +118,18 @@
       "additionalProperties": false
     },
     "freshness": {"$ref": "#/$defs/answer"},
+    "sourced_answer": {
+      "type": "object",
+      "required": ["status", "text", "sources"],
+      "properties": {
+        "status": {"enum": ["answered", "not_found", "asked_back"],
+                    "description": "not_found: the system states that it found nothing. asked_back: it asked a question or for an approval instead of answering."},
+        "text": {"type": "string", "description": "The answer as the user would read it."},
+        "sources": {"type": "array", "items": {"type": "string"},
+                     "description": "Ids of the sources the system names for its answer: documents, or nodes of a knowledge graph."}
+      },
+      "additionalProperties": false
+    },
     "usage": {
       "type": "object",
       "description": "What the job cost, where the system reports it.",
@@ -123,7 +137,7 @@
         "input_tokens": {"type": "integer", "minimum": 0},
         "output_tokens": {"type": "integer", "minimum": 0},
         "calls": {"type": "integer", "minimum": 0},
-        "cost_usd": {"type": "number", "minimum": 0}
+        "cost_usd": {"type": "number", "minimum": 0, "description": "Or another currency: cost_chf, cost_eur, ..."}
       },
       "additionalProperties": true
     }
