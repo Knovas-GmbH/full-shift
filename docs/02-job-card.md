@@ -117,6 +117,8 @@ graph instead of a document's wording.
 | `count` | A count question: the number |
 
 An answerable card holds at least one of `must_contain`, `members` and `count`.
+A decimal's last zeros and a minus sign are not read: `3.10` equals `3.1` and
+`-5 %` equals `5 %`. Do not use a version or a negative number as a value.
 `kind` is free: an adapter may use it to choose how it asks the system.
 `fullshift validate` refuses any other key, because a misspelt one would weaken
 the rule unseen.
