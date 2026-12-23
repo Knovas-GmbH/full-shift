@@ -99,6 +99,27 @@ def whole_word(value: str, text: str) -> bool:
     return False
 
 
+def value_tokens(text: str) -> list[str]:
+    """Tokens with every number as its digits only, so 1'000, 1,000 and 1000 are one token."""
+    return _WORD.findall(_NUMBER.sub(lambda m: re.sub(r"\D", "", m.group()), normalize(text)))
+
+
+def find_values(values: dict[str, list[str]], text: str) -> set[str]:
+    """Keys whose value (one of its spellings) stands in the text as whole words. Longer spellings are read
+    first and use up their words, so "Annex A 1" does not also count as "Annex A"."""
+    words = value_tokens(text)
+    spellings = sorted(((value_tokens(s), key) for key, ss in values.items() for s in ss),
+                       key=lambda x: -len(x[0]))
+    found: set[str] = set()
+    for wanted, key in spellings:
+        n = len(wanted)
+        for i in range(len(words) - n + 1) if n else ():
+            if words[i:i + n] == wanted:
+                found.add(key)
+                words[i:i + n] = [""] * n
+    return found
+
+
 def overlap(a: tuple[int, int], b: tuple[int, int]) -> int:
     return max(0, min(a[1], b[1]) - max(a[0], b[0]))
 

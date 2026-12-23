@@ -198,7 +198,7 @@ def _cmd_report(a: argparse.Namespace) -> None:
 def _cmd_compare(a: argparse.Namespace) -> None:
     from .harness.report import compare, compare_markdown, load_scores
     ra, rb = Path(a.run_a), Path(a.run_b)
-    cmp = compare(load_scores(ra / "scores.jsonl"), load_scores(rb / "scores.jsonl"), a.resamples)
+    cmp = compare(load_scores(ra / "scores.jsonl"), load_scores(rb / "scores.jsonl"), a.resamples, on=a.on)
     md = compare_markdown(cmp, a.name_a or ra.name, a.name_b or rb.name)
     if a.out:
         Path(a.out).write_text(md)
@@ -421,6 +421,8 @@ def main(argv: list[str] | None = None) -> None:
     cmp_.add_argument("--name-a", default=None)
     cmp_.add_argument("--name-b", default=None)
     cmp_.add_argument("--resamples", type=int, default=2000)
+    cmp_.add_argument("--on", default="pass", choices=("pass", "answer_right", "sources_right"),
+                      help="sourced_answer jobs: compare one half of the rule instead of the pass")
     cmp_.add_argument("--out", default=None)
     cmp_.set_defaults(fn=_cmd_compare)
 

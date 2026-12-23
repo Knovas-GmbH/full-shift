@@ -66,6 +66,40 @@ def summarize(rows: list[Score], resamples: int = 2000, intervals: bool = True) 
     return out
 
 
+def _costs(rows: list[Score]) -> list[tuple[Score, dict[str, float]]]:
+    """Calls and money (cost_usd, cost_chf, ...) of the jobs whose records carry them."""
+    out = []
+    for r in rows:
+        u = {k: v for k, v in (r.get("usage") or {}).items() if (k == "calls" or k.startswith("cost_"))
+             and isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if u:
+            out.append((r, u))
+    return out
+
+
+def summarize_usage(rows: list[Score], per_job: bool = True) -> dict[str, Any]:
+    """Cost and calls of a run and per job; empty when no record carries usage."""
+    reported = _costs(rows)
+    if not reported:
+        return {}
+    keys = sorted({k for _, u in reported for k in u})
+
+    def column(k: str, us: list[dict[str, float]]) -> list[float]:
+        return [u[k] for u in us if k in u]
+
+    every = [u for _, u in reported]
+    out: dict[str, Any] = {"jobs_reported": len(reported), "run": {k: round(sum(column(k, every)), 4) for k in keys}}
+    if per_job:
+        out["per_job"] = {k: {"mean": round(statistics.mean(column(k, every)), 4),
+                              "median": round(statistics.median(column(k, every)), 4),
+                              "max": max(column(k, every))} for k in keys}
+        jobs = _by([r for r, _ in reported], lambda r: r["job"])
+        out["by_job"] = {j: {k: round(statistics.mean(c), 4) for k in keys if (c := column(k, [u for _, u in _costs(rs)]))}
+                         for j, rs in jobs.items()}
+        out["jobs"] = {r["card_id"]: u for r, u in sorted(reported, key=lambda x: x[0]["card_id"])}
+    return out
+
+
 def _by(rows: list[Score], key: Callable[[Score], Any]) -> dict[str, list[Score]]:
     groups: dict[str, list[Score]] = defaultdict(list)
     for r in rows:
@@ -82,6 +116,9 @@ def build_report(rows: list[Score], run: dict[str, Any] | None = None, resamples
                            "overall": summarize(rows, resamples),
                            "by_track": {k: summarize(v, resamples) for k, v in _by(rows, lambda r: r["track"]).items()},
                            "by_split": {k: summarize(v, resamples, False) for k, v in _by(rows, lambda r: r["split"]).items()}}
+    usage = summarize_usage(rows, per_job=not sealed)
+    if usage:
+        rep["usage"] = usage
     if sealed:
         rep["note"] = "Sealed jobs: track-level numbers only."
         return rep
@@ -109,6 +146,8 @@ def build_report(rows: list[Score], run: dict[str, Any] | None = None, resamples
 
 # ---------------------------------------------------------------------- comparison
 
+COMPARE_ON = ("pass", "answer_right", "sources_right")
+
 def mcnemar_exact(b: int, c: int) -> float:
     """Two-sided exact McNemar p-value from the discordant counts."""
     n = b + c
@@ -119,11 +158,20 @@ def mcnemar_exact(b: int, c: int) -> float:
     return min(1.0, 2 * tail)
 
 
-def compare(a: list[Score], b: list[Score], resamples: int = 2000, seed: int = 2027) -> dict[str, Any]:
-    """Paired comparison of two runs on the jobs both attempted."""
+def compare(a: list[Score], b: list[Score], resamples: int = 2000, seed: int = 2027, on: str = "pass"
+            ) -> dict[str, Any]:
+    """Paired comparison of two runs on the jobs both attempted. `on` names what is compared: the pass, or for
+    sourced_answer jobs one half of it (answer_right, sources_right)."""
+    if on not in COMPARE_ON:
+        raise ValueError(f"cannot compare on {on!r}, only on {list(COMPARE_ON)}")
+    if on != "pass":
+        a, b = ([{**r, "pass": bool(r["diagnostics"].get(on))} for r in rows if r["job_type"] == "sourced_answer"]
+                for rows in (a, b))
     ia, ib = {r["card_id"]: r for r in a}, {r["card_id"]: r for r in b}
     common = sorted(set(ia) & set(ib))
     out: dict[str, Any] = {"jobs": len(common)}
+    if on != "pass":
+        out["on"] = on
     tracks = sorted({ia[c]["track"] for c in common})
     for scope in ["overall"] + tracks:
         ids = [c for c in common if scope == "overall" or ia[c]["track"] == scope]
@@ -177,13 +225,30 @@ def to_markdown(rep: dict[str, Any]) -> str:
             errs = sorted(rep["errors_by_job"].get(k, {}).items(), key=lambda x: -x[1])[:3]
             lines.append(f"| {k} | {v['jobs']} | {_pct(v['pass_rate'])} | {_pct(v['critical_error_rate'])} | "
                          f"{v.get('latency_ms_p50', '')} | {', '.join(f'{n} {c}' for n, c in errs)} |")
+    if rep.get("usage"):
+        lines += _usage_markdown(rep["usage"], o["jobs"])
     if rep.get("note"):
         lines += ["", rep["note"]]
     return "\n".join(lines) + "\n"
 
 
+def _usage_markdown(usage: dict[str, Any], jobs: int) -> list[str]:
+    lines = ["", "## Cost and calls", "", f"Reported by {usage['jobs_reported']} of {jobs} jobs.", ""]
+    per_job = usage.get("per_job")
+    lines += ["| | Run | Mean per job | Median | Largest |", "| --- | ---: | ---: | ---: | ---: |"] if per_job else \
+        ["| | Run |", "| --- | ---: |"]
+    for k, total in usage["run"].items():
+        form = "{:.0f}" if k == "calls" else "{:.2f}"
+        name = "Calls" if k == "calls" else k.removeprefix("cost_").upper()
+        cells = [form.format(total)] + ([("{:.1f}" if k == "calls" else form).format(per_job[k][x])
+                                         for x in ("mean", "median", "max")] if per_job else [])
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return lines
+
+
 def compare_markdown(cmp: dict[str, Any], name_a: str, name_b: str) -> str:
-    lines = [f"# {name_a} vs {name_b}", "", f"{cmp['jobs']} jobs attempted by both.", "",
+    lines = [f"# {name_a} vs {name_b}", "", f"{cmp['jobs']} jobs attempted by both" +
+             (f", compared on {cmp['on']}." if "on" in cmp else "."), "",
              f"| Scope | Jobs | {name_a} | {name_b} | Difference | 95% interval | Only {name_a} | Only {name_b} | McNemar p | Rung ≤ |",
              "| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |"]
     for scope, v in cmp.items():

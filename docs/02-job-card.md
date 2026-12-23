@@ -98,6 +98,29 @@ A deletion uses `{"kind": "delete", "doc_id": ...}` and gold `must_not_cite`.
 `restore_after` tells whoever runs the job to put the original back afterwards,
 so later jobs see the original corpus.
 
+**sourced_answer**: answer in free text and name the sources. For systems that
+name sources without quoting them, and for answers that rest on a knowledge
+graph instead of a document's wording.
+
+```json
+"input": {"question": "Who owns the engine contract, and from when?", "k": 10, "kind": "one_read"},
+"gold":  {"answerable": true, "evidence": ["DEC-7", "decisions/DEC-7"],
+          "must_contain": ["Ada Lovelace", ["1 March 2027", "1. März 2027"]], "must_not_contain": ["Charles Babbage"]}
+```
+
+| Key of `gold` | Meaning |
+| --- | --- |
+| `answerable` | `false` when the right answer is that there is nothing; the evidence then names the list or node that shows it |
+| `evidence` | Ids of the sources that hold the answer. Naming one of them is enough. They need not be in the corpus |
+| `must_contain`, `must_not_contain` | Values; a list inside the list holds spellings of one value |
+| `members`, `non_members` | A list question: `{"id": ..., "names": [...]}` of every item that belongs, and of items that do not and would be wrong to name |
+| `count` | A count question: the number |
+
+An answerable card holds at least one of `must_contain`, `members` and `count`.
+`kind` is free: an adapter may use it to choose how it asks the system.
+`fullshift validate` refuses any other key, because a misspelt one would weaken
+the rule unseen.
+
 ## 2.3 Severity
 
 `critical`: the error could cause real harm if acted on (wrong jurisdiction,

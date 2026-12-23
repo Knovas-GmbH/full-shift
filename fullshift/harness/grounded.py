@@ -20,6 +20,13 @@ Generate = Callable[[str, list[dict[str, str]], int], str]
 
 _SENT_END = re.compile(r"(?<=[.!?;:])\s+(?=\S)")
 NOT_FOUND = {"status": "not_found", "text": "Not found in the files.", "citations": []}
+SOURCED_NOT_FOUND = {"status": "not_found", "text": "Not found in the files.", "sources": []}
+_SAYS_NOT_FOUND = re.compile(
+    r"\b(?:nichts|nicht|keine[nrs]?|kein)\b[^.!?\n]{0,80}\b(?:gefunden|finden|vorhanden|hinterlegt|erfasst|verzeichnet)\b"
+    r"|\b(?:finde|fand|sehe|habe|gibt es|es gibt)\b[^.!?\n]{0,40}\b(?:nichts|keine[nrs]?|kein)\b"
+    r"|\bnothing (?:was )?found\b|\bfound nothing\b|\bno (?:results?|match(?:es)?|entr(?:y|ies)|such)\b"
+    r"|\b(?:did not|didn't|could not|couldn't|cannot|can't|can not) find\b|\b(?:there (?:is|are)|found|holds?|has|have) no\b"
+    r"|\bnot (?:found|recorded|in the (?:files|graph|brain))\b", re.I)
 
 
 @dataclass
@@ -39,6 +46,13 @@ class Passage:
         if self.score is not None:
             p["score"] = float(self.score)
         return p
+
+
+def says_not_found(text: str) -> bool:
+    """Does a free-text answer (German or English) say that nothing was found? For adapters of systems that report
+    no status. It reads fixed phrases, so an answer that also denies something counts as "not found": use the status
+    only on questions without an answer, as the sourced_answer rule does (docs/06-pass-rules.md 6.9)."""
+    return bool(_SAYS_NOT_FOUND.search(tm.normalize(text)))
 
 
 def sentences(text: str, max_chars: int = 600) -> list[tuple[int, int]]:
@@ -89,6 +103,13 @@ FIELDS_INSTRUCTION = """You fill a checklist from a company document using only 
 Answer with one JSON object and nothing else: {"<field name>": ["<text copied exactly from a passage>", ...], ...}
 - Give every field listed. Copy the words that state the item word for word, at most 3 values per field.
 - If the passages do not state an item, give an empty list for it. Never guess."""
+
+
+SOURCED_INSTRUCTION = """You answer questions about a company using only the numbered passages you are given.
+Answer with one JSON object and nothing else: {"answer": "<the complete answer>", "sources": [<numbers of the passages it rests on>]}
+- Name every value, name and number the question asks for as the passages write it.
+- If the passages do not state the answer, write exactly {"not_found": true}.
+Never use knowledge from outside the passages."""
 
 
 def number_passages(passages: list[Passage]) -> str:
@@ -171,6 +192,23 @@ def check_answer(text: str, passages: list[Passage], question: str, min_words: i
     if not citations:
         return dict(NOT_FOUND), removed
     return {"status": "answered", "text": " ".join(statements), "citations": citations}, removed
+
+
+def read_sourced_answer(text: str, passages: list[Passage]) -> dict[str, Any]:
+    """The model's JSON as a sourced_answer response; its sources are the ids of the passages it names. A reply that
+    is no JSON is kept as the answer, without sources."""
+    s, e = (text or "").find("{"), (text or "").rfind("}")
+    try:
+        data = json.loads(text[s:e + 1]) if 0 <= s < e else None
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        return {"status": "answered", "text": (text or "").strip(), "sources": []}
+    if data.get("not_found") or not str(data.get("answer") or "").strip():
+        return dict(SOURCED_NOT_FOUND)
+    nums = data.get("sources") if isinstance(data.get("sources"), list) else []
+    ids = [passages[n - 1].doc_id for n in nums if isinstance(n, int) and 1 <= n <= len(passages)]
+    return {"status": "answered", "text": str(data["answer"]).strip(), "sources": list(dict.fromkeys(ids))}
 
 
 def check_fields(text: str, fields: list[dict[str, Any]], passages: list[Passage], max_items: int = 3

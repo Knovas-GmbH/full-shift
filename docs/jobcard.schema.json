@@ -48,7 +48,8 @@
         "extract_fields",
         "freshness",
         "list",
-        "lookup"
+        "lookup",
+        "sourced_answer"
       ]
     },
     "real_job": {

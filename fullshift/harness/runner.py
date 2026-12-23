@@ -214,6 +214,9 @@ class Runner:
             except _Timeout:
                 rec.update(outcome="timeout", error=f"no answer within {self.cfg.timeout_s}s")
                 break
+            except TimeoutError as e:            # the adapter's own limit, below the harness's
+                rec.update(outcome="timeout", error=str(e)[:300] or "the adapter gave up")
+                break
             except TransportError as e:
                 rec.update(outcome="transport", error=str(e)[:300])
                 if attempt == 1:

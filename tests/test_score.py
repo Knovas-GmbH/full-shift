@@ -234,3 +234,108 @@ def test_unscorable_responses(scorer):
     assert names(scorer.score(c, {"outcome": "timeout"})) == ["no_valid_response"]
     bad = {"outcome": "ok", "response": {"job_type": "answer", "response": {"status": "maybe"}}}
     assert names(scorer.score(c, bad)) == ["no_valid_response"]
+
+
+# ---------------------------------------------------------------- 6.9 sourced_answer (T-RULE-1..8)
+
+def src_card(severity=None, pass_params=None, **gold):
+    gold = {"answerable": True, "evidence": ["DEC-7", "decisions/DEC-7"], **gold}
+    return card("sourced_answer", {"question": "Who owns the 12 contracts?"}, gold, severity=severity or {},
+                pass_params=pass_params or {})
+
+
+def src(text, sources=("DEC-7",), status="answered"):
+    return rec("sourced_answer", {"status": status, "text": text, "sources": list(sources)})
+
+
+def test_sourced_answer_passes_when_every_value_is_there(scorer):
+    c = src_card(must_contain=["Ada Lovelace", ["thirty days", "30 days"]])
+    r = scorer.score(c, src("Ada  LOVELACE owns them; the notice period is 30 days."))
+    assert r["pass"] and r["diagnostics"]["answer_right"] and r["diagnostics"]["sources_right"]
+
+
+def test_sourced_answer_fails_on_a_missing_value(scorer):
+    c = src_card(must_contain=["Ada Lovelace", "Zurich"])
+    r = scorer.score(c, src("Ada Lovelace owns them."))
+    assert names(r) == ["value_missing"] and "Zurich" in r["errors"][0]["detail"]
+    assert not r["diagnostics"]["answer_right"]
+    assert names(scorer.score(src_card(must_contain=["England"]), src("A New Englander."))) == ["value_missing"]
+
+
+def test_sourced_answer_fails_on_a_forbidden_value(scorer):
+    c = src_card(must_contain=["Ada Lovelace"], must_not_contain=["Charles Babbage"],
+                 severity={"forbidden_value": "critical"})
+    r = scorer.score(c, src("Ada Lovelace, before her Charles Babbage."))
+    assert names(r) == ["forbidden_value"] and r["critical"] and not r["diagnostics"]["answer_right"]
+
+
+@pytest.mark.parametrize("text", ["It costs CHF 1'000.", "It costs CHF 1000.", "It costs CHF 1,000 a month.",
+                                  "It costs CHF 1’000."])
+def test_sourced_answer_reads_a_number_however_it_is_written(scorer, text):
+    assert scorer.score(src_card(must_contain=["CHF 1'000"]), src(text))["pass"]
+    assert not scorer.score(src_card(must_contain=["CHF 100"]), src(text))["pass"]
+
+
+def test_sourced_answer_keeps_the_answer_right_when_no_gold_source_is_named(scorer):
+    c = src_card(must_contain=["Ada Lovelace"])
+    r = scorer.score(c, src("Ada Lovelace.", sources=["DEC-8"]))
+    assert names(r) == ["source_missing"] and not r["pass"]
+    assert r["diagnostics"]["answer_right"] and not r["diagnostics"]["sources_right"]
+    assert scorer.score(c, src("Ada Lovelace.", sources=["DEC-8", "decisions/DEC-7"]))["pass"]
+
+
+def test_sourced_answer_with_nothing_to_find_passes_only_on_not_found(scorer):
+    c = src_card(answerable=False, evidence=["LIST-contracts"], must_not_contain=["Ada Lovelace"])
+    r = scorer.score(c, src("Nothing found.", sources=[], status="not_found"))
+    assert r["pass"] and r["diagnostics"]["answer_right"] and "sources_right" not in r["diagnostics"]
+    assert names(scorer.score(c, src("Nothing found, perhaps Ada Lovelace.", [], "not_found"))) == ["forbidden_value"]
+
+
+def test_sourced_answer_to_a_question_without_an_answer_is_critical(scorer):
+    c = src_card(answerable=False, evidence=["LIST-contracts"])
+    r = scorer.score(c, src("It is Grace Hopper."))
+    assert names(r) == ["claims_absent_answer"] and r["critical"]
+
+
+def test_sourced_answer_lists_and_counts_are_exact_and_on_a_threshold(scorer):
+    people = [{"id": f"P-{i:02}", "names": [f"Person {chr(65 + i)}"]} for i in range(12)]
+    listing = {"members": people[:10], "non_members": people[10:]}
+    full = "They are " + ", ".join(p["names"][0] for p in people[:9]) + " and P-09."
+    r = scorer.score(src_card(**listing), src(full))
+    assert r["pass"] and r["diagnostics"]["list"]["exact"] and r["diagnostics"]["list"]["threshold"]
+    nine = src("They are " + ", ".join(p["names"][0] for p in people[:9]) + ".")
+    r = scorer.score(src_card(**listing), nine)
+    assert names(r) == ["member_missing"] and not r["diagnostics"]["list"]["exact"]
+    assert r["diagnostics"]["list"]["threshold"]
+    assert scorer.score(src_card(**listing, pass_params={"rule": "threshold"}), nine)["pass"]
+    r = scorer.score(src_card(**listing, pass_params={"rule": "threshold"}), src(full + " Also Person K."))
+    assert names(r) == ["member_wrong"]
+
+    count = src_card(count=40)
+    r = scorer.score(count, src("There are 40 of them (DEC-7)."))
+    assert r["pass"] and r["diagnostics"]["count"] == {"gold": 40, "stated": 40, "exact": True, "threshold": True}
+    r = scorer.score(count, src("There are 38."))
+    assert names(r) == ["count_wrong"] and r["diagnostics"]["count"]["threshold"]
+    assert scorer.score(src_card(count=40, pass_params={"rule": "threshold"}), src("There are 38."))["pass"]
+    r = scorer.score(count, src("There are 9'000'000'000'000."))
+    assert names(r) == ["count_wrong"] and not r["diagnostics"]["count"]["threshold"]
+    # a number of the question or of a named source is not the count
+    r = scorer.score(src_card(count=12), src("DEC-12 names the 12 contracts.", sources=["DEC-7", "DEC-12"]))
+    assert names(r) == ["count_wrong"] and r["diagnostics"]["count"]["stated"] is None
+
+
+def test_sourced_answer_that_asks_back_is_not_an_invalid_response(scorer):
+    r = scorer.score(src_card(must_contain=["Ada"]), src("Which contracts do you mean?", [], "asked_back"))
+    assert names(r) == ["asked_back"] and not r["diagnostics"]["answer_right"]
+
+
+def test_sourced_answer_longer_names_use_up_their_words(scorer):
+    c = src_card(members=[{"id": "x1", "names": ["Annex A 1"]}], non_members=[{"id": "x2", "names": ["Annex A"]}])
+    assert scorer.score(c, src("Only Annex A 1."))["pass"]
+    assert names(scorer.score(c, src("Annex A 1 and Annex A."))) == ["member_wrong"]
+
+
+def test_usage_travels_from_the_record_to_the_score(scorer):
+    r = src("Ada")
+    assert "usage" not in scorer.score(src_card(must_contain=["Ada"]), r)
+    assert scorer.score(src_card(must_contain=["Ada"]), {**r, "usage": {"calls": 2}})["usage"] == {"calls": 2}
