@@ -3,6 +3,8 @@
 
 import json
 
+import pytest
+
 from fullshift.jobcard import JobCard, Source, json_schema
 from fullshift.splits import assign
 from fullshift.stats import jobs_for_paired_difference, zero_error_upper_bound
@@ -81,3 +83,64 @@ def test_response_schema_is_json_and_covers_every_job_type():
     schema = json.loads((Path(__file__).parent.parent / "docs" / "response.schema.json").read_text())
     assert set(JOB_TYPES) <= set(schema["$defs"])
     assert {r["if"]["properties"]["job_type"]["const"] for r in schema["allOf"]} == set(JOB_TYPES)
+
+
+# ---------------------------------------------------------------- sourced_answer (T-CARD-1..3)
+
+def _sourced(**kw):
+    gold = kw.pop("gold", {"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"]})
+    return _card(job_type="sourced_answer", input=kw.pop("input", {"question": "Who?"}), gold=gold, **kw)
+
+
+def _shape_problems(card):
+    from fullshift.validate import check_card
+    return check_card(card, {})
+
+
+def test_sourced_answer_card_validates():
+    assert _shape_problems(_sourced()) == []
+    assert _shape_problems(_sourced(gold={"answerable": False, "evidence": ["LIST-1"], "must_not_contain": ["Ada"]})) == []
+    assert _shape_problems(_sourced(gold={"answerable": True, "evidence": ["L"], "count": 0})) == []
+    assert _shape_problems(_sourced(gold={"answerable": True, "evidence": ["L"], "must_contain": [["a", "b"]],
+                                          "members": [{"id": "x", "names": ["X"]}], "non_members": [{"id": "y"}]},
+                                    input={"question": "Which?", "k": 10, "kind": "one_read"})) == []
+
+
+@pytest.mark.parametrize("gold, problem", [
+    ({"answerable": True, "must_contain": ["Ada"]}, "evidence is missing"),
+    ({"answerable": True, "evidence": [], "must_contain": ["Ada"]}, "evidence"),
+    ({"answerable": True, "evidence": ["DEC-7"]}, "nothing to expect"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada", ""]}, "must_contain"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": [[]]}, "must_contain"),
+    ({"answerable": True, "evidence": ["DEC-7"], "count": "4"}, "count"),
+    ({"answerable": True, "evidence": ["DEC-7"], "members": ["x"]}, "members"),
+    ({"answerable": True, "evidence": ["DEC-7"], "members": [{"id": "x"}], "non_members": [{"id": "x"}]}, "both"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"], "must_not_contain": ["Ada"]}, "both"),
+    ({"answerable": False, "evidence": ["LIST-1"], "must_contain": ["Ada"]}, "without an answer"),
+    ({"answerable": "yes", "evidence": ["DEC-7"], "must_contain": ["Ada"]}, "answerable"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"], "non_members": [{"id": "x"}]}, "never scored"),
+    ({"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada", "->"]}, "can be compared"),
+])
+def test_sourced_answer_gold_shape_is_checked(gold, problem):
+    assert any(problem in e for e in _shape_problems(_sourced(gold=gold))), _shape_problems(_sourced(gold=gold))
+
+
+@pytest.mark.parametrize("question", ["Who signed the 12 contracts?", "Who signed the twelve contracts?"])
+def test_sourced_answer_refuses_a_count_its_question_names(question):
+    gold = {"answerable": True, "evidence": ["L"], "count": 12}
+    assert any("already names the count" in e for e in _shape_problems(_sourced(gold=gold, input={"question": question})))
+    assert _shape_problems(_sourced(gold={**gold, "count": 13}, input={"question": question})) == []
+
+
+def test_sourced_answer_refuses_an_unknown_field():
+    good = {"answerable": True, "evidence": ["DEC-7"], "must_contain": ["Ada"]}
+    assert any("gold.must_contains" in e for e in _shape_problems(_sourced(gold={**good, "must_contains": ["B"]})))
+    assert any("input.questions" in e for e in _shape_problems(_sourced(input={"question": "Who?", "questions": 1})))
+    assert any("rule" in e for e in _shape_problems(_sourced(pass_params={"rule": "nearly"})))
+
+
+def test_job_card_schema_file_is_current():
+    import json
+    from pathlib import Path
+    from fullshift.jobcard import json_schema
+    assert json.loads((Path(__file__).parent.parent / "docs" / "jobcard.schema.json").read_text()) == json_schema()

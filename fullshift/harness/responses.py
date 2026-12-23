@@ -8,7 +8,8 @@ from __future__ import annotations
 from typing import Any
 
 FORMAT_OF = {"lookup": "lookup", "extract_fields": "extract_fields", "compare": "compare",
-             "answer": "answer", "list": "list", "freshness": "answer"}
+             "answer": "answer", "list": "list", "freshness": "answer",
+             "sourced_answer": "sourced_answer"}
 """The response format each job type answers in (freshness jobs are asked as answer jobs)."""
 
 _PASSAGE_KEYS = {"doc_id", "text", "start", "end", "score", "source_ref"}
@@ -123,4 +124,15 @@ def check(fmt: str, obj: Any) -> list[str]:
         if "citations" in r:
             return _citations(r["citations"], "citations")
         return []
+    if fmt == "sourced_answer":
+        errs = []
+        if r.get("status") not in ("answered", "not_found", "asked_back"):
+            errs.append("status: must be answered, not_found or asked_back")
+        if not isinstance(r.get("text"), str):
+            errs.append("text: missing")
+        if not isinstance(r.get("sources"), list) or not all(isinstance(s, str) for s in r["sources"]):
+            errs.append("sources: must be a list of ids")
+        if set(r) - {"status", "text", "sources"}:
+            errs.append("unknown keys in sourced_answer")
+        return errs
     return [f"unknown format {fmt}"]

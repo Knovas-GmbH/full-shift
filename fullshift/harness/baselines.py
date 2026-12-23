@@ -14,7 +14,7 @@ from typing import Any
 from .. import textmatch as tm
 from ..jobcard import JobCard
 from .adapter import Adapter
-from .grounded import NOT_FOUND, Passage, best_sentence, sentences
+from .grounded import NOT_FOUND, SOURCED_NOT_FOUND, Passage, best_sentence, sentences
 
 LEGAL_SUFFIXES = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc",
                   "l", "plc", "lp", "llp", "gmbh", "ag", "sa", "nv", "bv", "sarl", "kg"}
@@ -59,6 +59,8 @@ class NullAdapter(InMemory):
             r = {"cells": {d: {f["name"]: [] for f in i["fields"]} for d in i["documents"]}}
         elif t == "list":
             r = {"documents": []}
+        elif t == "sourced_answer":
+            r = dict(SOURCED_NOT_FOUND)
         else:
             r = dict(NOT_FOUND)
         return {"job_type": t, "response": r}
@@ -136,6 +138,14 @@ class OracleAdapter(InMemory):
 
     def _list(self, card):
         return {"documents": list(card.gold["documents"])}
+
+    def _sourced_answer(self, card):
+        g = card.gold
+        if not g["answerable"]:
+            return dict(SOURCED_NOT_FOUND)
+        parts = [v if isinstance(v, str) else v[0] for v in g.get("must_contain", [])]
+        parts += [m["id"] for m in g.get("members", [])] + ([str(g["count"])] if "count" in g else [])
+        return {"status": "answered", "text": "; ".join(parts), "sources": g["evidence"][:1]}
 
     def _freshness(self, card):
         g = card.gold

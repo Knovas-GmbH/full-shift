@@ -35,6 +35,7 @@ JOB_TYPES = {
     "answer",          # answer with verbatim quotes, or say "not found"
     "list",            # return an exact set of documents
     "freshness",       # apply source changes, then answer
+    "sourced_answer",  # answer in free text and name the sources; no quotes needed
 }
 
 TIERS = {"A", "B", "C", "D"}
@@ -121,6 +122,7 @@ def _validate_shape(card: JobCard) -> list[str]:
         "answer": (["question"], ["answerable"]),
         "list": (["question"], ["documents"]),
         "freshness": (["changes", "question"], ["must_contain", "must_not_contain"]),
+        "sourced_answer": (["question"], ["answerable", "evidence"]),
     }
     if card.job_type not in need:
         return []
@@ -132,6 +134,49 @@ def _validate_shape(card: JobCard) -> list[str]:
     for k in gold_keys:
         if k not in card.gold:
             errors.append(f"gold.{k} is missing for job_type {card.job_type}")
+    if card.job_type == "sourced_answer":
+        errors.extend(_sourced_answer_shape(card))
+    return errors
+
+
+_SOURCED_INPUT = {"question", "k", "kind"}
+_SOURCED_GOLD = {"answerable", "evidence", "must_contain", "must_not_contain", "members", "non_members", "count"}
+LIST_RULES = ("exact", "threshold")
+
+
+def _texts(v: Any) -> bool:
+    return isinstance(v, list) and bool(v) and all(isinstance(x, str) and x.strip() for x in v)
+
+
+def _sourced_answer_shape(card: JobCard) -> list[str]:
+    """A misspelt key would silently weaken the rule, so unknown ones are refused."""
+    g = card.gold
+    errors = [f"input.{k} is unknown for job_type sourced_answer" for k in sorted(set(card.input) - _SOURCED_INPUT)]
+    errors += [f"gold.{k} is unknown for job_type sourced_answer" for k in sorted(set(g) - _SOURCED_GOLD)]
+    if "answerable" in g and not isinstance(g["answerable"], bool):
+        errors.append("gold.answerable is not true or false")
+    if "evidence" in g and not _texts(g["evidence"]):
+        errors.append("gold.evidence is not a list of at least one source id")
+    for k in ("must_contain", "must_not_contain"):
+        v = g.get(k, [])
+        if not isinstance(v, list) or not all(_texts([x]) or _texts(x) for x in v):
+            errors.append(f"gold.{k} is not a list of values, each a text or a list of spellings")
+    for k in ("members", "non_members"):
+        v = g.get(k, [])
+        if not isinstance(v, list) or not all(
+                isinstance(m, dict) and _texts([m.get("id")]) and not set(m) - {"id", "names"}
+                and _texts(m.get("names", ["-"])) for m in v):
+            errors.append(f"gold.{k} is not a list of {{id, names}}")
+    count = g.get("count", 0)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        errors.append("gold.count is not a whole number")
+    if card.pass_params.get("rule", "exact") not in LIST_RULES:
+        errors.append(f"pass_params.rule is not one of {list(LIST_RULES)}")
+    expects = [k for k in ("must_contain", "members", "count") if g.get(k) or (k == "count" and k in g)]
+    if g.get("answerable") is True and not expects:
+        errors.append("gold holds nothing to expect: give must_contain, members or count")
+    if g.get("answerable") is False and expects:
+        errors.append(f"a question without an answer cannot expect {expects[0]}")
     return errors
 
 
