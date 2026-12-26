@@ -32,7 +32,8 @@ Teams can add their own set in BEIR form (`corpus.jsonl`, `queries.jsonl`,
 internal only. Two fields of its `meta.json` change how it is treated:
 `"own_titles": true` passes each document's own `title` and `path` from
 `corpus.jsonl` to the system (for a set about document names), and
-`"in_mean": false` reports the set but leaves it out of the mean of sets.
+`"in_mean": false` reports the set but leaves it out of the mean of sets and
+of "all sets" in a comparison.
 
 ## 11.2 Metrics
 
@@ -63,6 +64,14 @@ apart (how many returned nothing).
 
 Public queries are never used to tune a system. The internal profile exists so
 that tuning has its own queries.
+
+The internal queries are split once into a tuning half and a check half by a
+fixed rule on the query id: the first byte of `sha256(query id)` even is the
+tuning half, odd the check half (`fullshift.ring1.runner.query_half`). Values
+are chosen on the tuning half and confirmed on the check half, so that many
+tried values do not fit the queries they are judged on. A comparison of two
+internal runs shows every set and all sets together, for all queries and for
+each half, each with its paired 95 % interval.
 
 A public run calls the adapter's `wipe()` and `verify_empty()` before every
 set. If `verify_empty()` reports documents left, the run stops. An adapter
@@ -127,6 +136,10 @@ fullshift ring1 compare results/ring1/<a> results/ring1/<b>
 fullshift ring1 repeat-check results/ring1/<a> results/ring1/<b>
 ```
 
+`compare` prints the paired comparison as Markdown (`--json` for the raw
+numbers): per set and over all sets, for internal runs also per half, and the
+p50 and p95 query time of both runs.
+
 `repeat-check` compares two runs of the same system on the same data. They
 must rank alike: a difference means queries leave state behind (stored query
 vectors, feedback, caches) and the system learns from the benchmark. It exits
@@ -139,6 +152,9 @@ table they came from; they are shown as context, not as a paired comparison.
 Benchmarks are run by hand. The `data-check` workflow only downloads the
 sources, builds both profiles and prints their counts.
 
-Each run writes `rankings.jsonl` (per query: ranking, latency, server timings,
-errors), `metrics.json`, `run.json` (system info, set fingerprints, wipe and
-load events, configuration) and `report.md`.
+Each run writes `rankings.jsonl` (per query: ranking, the query's wall time
+`latency_ms`, server timings, the system's own per-document scores when its
+trace carries `scores` as `[{"doc": id, ...}]`, errors), `metrics.json`
+(including p50, p90, p95 and p99 query time per set and over all queries),
+`run.json` (system info, set fingerprints, wipe and load events, configuration)
+and `report.md`.
